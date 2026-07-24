@@ -505,13 +505,23 @@ void main() {
       'Exercise the real capsule loader',
       readiness: 'ready',
       suggestedActor: 'codex',
+      lastReviewedAt: DateTime.now(),
     );
 
     await tester.pumpWidget(_harness(state));
     await _pumpFrames(tester);
 
     expect(find.text('Recommended next action'), findsOneWidget);
-    expect(find.text('Exercise the real capsule loader'), findsOneWidget);
+    final itemTitle = find.text('Exercise the real capsule loader');
+    for (
+      var attempt = 0;
+      attempt < 5 && itemTitle.evaluate().isEmpty;
+      attempt++
+    ) {
+      await tester.drag(find.byType(ListView).first, const Offset(0, -300));
+      await tester.pumpAndSettle();
+    }
+    expect(itemTitle, findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(minutes: 1));

@@ -59,6 +59,7 @@ void main() {
     test('filters and scores ready-only deterministic next work', () async {
       await db.createProject('atlas', 'Atlas', DateTime(2026, 1, 1));
       final stage = (await db.getStagesForProject('atlas')).single;
+      final now = DateTime(2026, 7, 4);
       final readyId = await db.addWorkItem(
         stageId: stage.id,
         title: 'Ship docs patch',
@@ -72,6 +73,7 @@ void main() {
         suggestedActor: 'codex',
         verificationNeeded: 'tests',
         nextAction: 'Run focused workload tests.',
+        lastReviewedAt: now,
       );
       final blockedId = await db.addWorkItem(
         stageId: stage.id,
@@ -120,7 +122,6 @@ void main() {
         suggestedActor: 'local_llm',
       );
 
-      final now = DateTime(2026, 7, 4);
       final snapshot = await state.getWorkloadSnapshot(now: now);
       final codexOnly = await state.getWorkloadSnapshot(
         filters: const WorkloadFilters(actor: 'codex'),
@@ -140,7 +141,7 @@ void main() {
       expect(snapshot.blockedBoardGroupTasks, 1);
       expect(snapshot.blocksProgressTasks, 2);
       expect(snapshot.reviewNeededTasks, 1);
-      expect(snapshot.staleTasks, 5);
+      expect(snapshot.staleTasks, 4);
       expect(codexOnly.cards.map((card) => card.id), [readyId]);
       expect(blockedOnly.cards.map((card) => card.id), [blockedId]);
       expect(
@@ -224,6 +225,7 @@ void main() {
           stageId: stage.id,
           title: 'Operator selected work',
           priority: 'high',
+          lastReviewedAt: DateTime(2026, 7, 8),
         );
 
         final global = await state.getWorkloadSnapshot(
@@ -270,8 +272,9 @@ void main() {
         );
         expect(manual.originKind, 'manual');
         expect(global.suggestedNextItems.map((card) => card.id), [manualId]);
+        expect(project.suggestedNextItems.map((card) => card.id), [manualId]);
         expect(
-          project.suggestedNextItems.map((card) => card.id),
+          project.revalidationItems.map((card) => card.id),
           contains(importedId),
         );
         expect(
@@ -282,6 +285,269 @@ void main() {
           ((global.toJson()['counts'] as Map)['byOrigin']
               as Map)['imported_checklist'],
           4,
+        );
+      },
+    );
+
+    test(
+      'invalid persisted metadata and manual-review queues fail closed',
+      () async {
+        await db.createProject('atlas', 'Atlas', DateTime(2026, 1, 1));
+        final stage = (await db.getStagesForProject('atlas')).single;
+        final now = DateTime(2026, 7, 8);
+        final workItemId = await db.addWorkItem(
+          stageId: stage.id,
+          title: 'Corrupt persisted work item',
+          lastReviewedAt: now,
+        );
+        final queueId = await db.enqueueLlmTask(
+          projectId: 'atlas',
+          title: 'Explicit manual review queue item',
+          objective: 'Must not become executable.',
+          contextJson: '{}',
+          readiness: 'review_needed',
+          suggestedActor: 'manual_review',
+          verificationNeeded: 'manual_ui',
+        );
+        await db.customStatement(
+          '''UPDATE work_items
+             SET readiness = ?, size = ?, risk = ?, suggested_actor = ?,
+                 verification_needed = ?
+             WHERE id = ?''',
+          ['unknown', 'huge', 'safe', 'robot', 'maybe', workItemId],
+        );
+        final snapshot = await state.getWorkloadSnapshot(
+          filters: const WorkloadFilters(projectId: 'atlas'),
+          now: now,
+        );
+        final workItem = snapshot.cards.singleWhere(
+          (card) => card.id == workItemId,
+        );
+        final queueItem = snapshot.cards.singleWhere(
+          (card) => card.id == queueId,
+        );
+
+        for (final card in [workItem, queueItem]) {
+          expect(card.boardGroup, 'review_needed');
+          expect(card.readiness, 'review_needed');
+          expect(card.suggestedActor, 'manual_review');
+          expect(
+            snapshot.suggestedNextItems.map((item) => item.id),
+            isNot(contains(card.id)),
+          );
+          expect(
+            snapshot.reviewNeededItems.map((item) => item.id),
+            contains(card.id),
+          );
+        }
+        expect(workItem.hasInvalidPlanningData, isTrue);
+        expect(queueItem.hasInvalidPlanningData, isFalse);
+        expect(
+          workItem.planningValidationIssues.map((issue) => issue['field']),
+          containsAll([
+            'readiness',
+            'size',
+            'risk',
+            'suggestedActor',
+            'verificationNeeded',
+          ]),
+        );
+        expect(queueItem.planningValidationIssues, isEmpty);
+        expect(
+          (workItem.toJson(now: now)['planningValidationIssues'] as List),
+          isNotEmpty,
+        );
+
+        await state.updateWorkloadPlanning(
+          items: [
+            WorkloadItemRef(kind: WorkloadCard.workItemKind, id: workItemId),
+          ],
+          readiness: 'review_needed',
+          size: 'large',
+          risk: 'external_facing',
+          suggestedActor: 'manual_review',
+          verificationNeeded: 'manual_ui',
+          lastReviewedAt: now,
+        );
+        final repaired = await state.getWorkloadSnapshot(
+          filters: const WorkloadFilters(projectId: 'atlas'),
+          now: now,
+        );
+        final repairedItem = repaired.cards.singleWhere(
+          (card) => card.id == workItemId,
+        );
+        expect(repairedItem.hasInvalidPlanningData, isFalse);
+        expect(repairedItem.boardGroup, 'review_needed');
+        expect(repairedItem.suggestedActor, 'manual_review');
+        expect(
+          repaired.suggestedNextItems.map((item) => item.id),
+          isNot(contains(workItemId)),
+        );
+      },
+    );
+
+    test(
+      'invalid mutation values are rejected instead of normalized',
+      () async {
+        await db.createProject('atlas', 'Atlas', DateTime(2026, 1, 1));
+        final stage = (await db.getStagesForProject('atlas')).single;
+        final workItemId = await db.addWorkItem(
+          stageId: stage.id,
+          title: 'Validate planning mutation',
+        );
+
+        await expectLater(
+          state.updateWorkloadPlanning(
+            items: [
+              WorkloadItemRef(kind: WorkloadCard.workItemKind, id: workItemId),
+            ],
+            readiness: 'mystery_lane',
+          ),
+          throwsA(
+            isA<WorkloadArgumentException>()
+                .having((error) => error.field, 'field', 'readiness')
+                .having(
+                  (error) => error.receivedValue,
+                  'receivedValue',
+                  'mystery_lane',
+                ),
+          ),
+        );
+        expect((await db.getWorkItem(workItemId))!.readiness, 'ready');
+      },
+    );
+
+    test(
+      'bulk planning validates every ref before mutating any item',
+      () async {
+        await db.createProject('atlas', 'Atlas', DateTime(2026, 1, 1));
+        final stage = (await db.getStagesForProject('atlas')).single;
+        final firstId = await db.addWorkItem(
+          stageId: stage.id,
+          title: 'Must remain unchanged',
+        );
+        final secondId = await db.addWorkItem(
+          stageId: stage.id,
+          title: 'Also remains unchanged',
+        );
+
+        await expectLater(
+          state.updateWorkloadPlanning(
+            items: [
+              WorkloadItemRef(kind: WorkloadCard.workItemKind, id: firstId),
+              const WorkloadItemRef(
+                kind: WorkloadCard.workItemKind,
+                id: 'missing-work-item',
+              ),
+              WorkloadItemRef(kind: WorkloadCard.workItemKind, id: secondId),
+            ],
+            readiness: 'blocked',
+            suggestedActor: 'manual_review',
+            blockerReason: 'This mutation must be atomic.',
+          ),
+          throwsA(
+            isA<WorkloadArgumentException>().having(
+              (error) => error.field,
+              'field',
+              'items',
+            ),
+          ),
+        );
+
+        final first = (await db.getWorkItem(firstId))!;
+        final second = (await db.getWorkItem(secondId))!;
+        expect(first.readiness, 'ready');
+        expect(first.suggestedActor, 'user');
+        expect(first.blockedReason, isNull);
+        expect(second.readiness, 'ready');
+        expect(second.suggestedActor, 'user');
+        expect(second.blockedReason, isNull);
+      },
+    );
+
+    test(
+      'stale ready work requires revalidation at the fourteen-day boundary',
+      () async {
+        await db.createProject('atlas', 'Atlas', DateTime(2026, 1, 1));
+        final stage = (await db.getStagesForProject('atlas')).single;
+        final now = DateTime.utc(2026, 7, 18, 12);
+        final boundaryId = await db.addWorkItem(
+          stageId: stage.id,
+          title: 'Exactly current enough',
+          priority: 'low',
+          size: 'large',
+          risk: 'external_facing',
+          lastReviewedAt: now.subtract(const Duration(days: 14)),
+        );
+        final staleId = await db.addWorkItem(
+          stageId: stage.id,
+          title: 'One millisecond too old',
+          priority: 'urgent',
+          size: 'tiny',
+          risk: 'docs_only',
+          lastReviewedAt: now
+              .subtract(const Duration(days: 14))
+              .subtract(const Duration(milliseconds: 1)),
+        );
+        final neverReviewedId = await db.addWorkItem(
+          stageId: stage.id,
+          title: 'Never reviewed urgent item',
+          priority: 'urgent',
+          size: 'tiny',
+          risk: 'docs_only',
+        );
+
+        final staleSnapshot = await state.getWorkloadSnapshot(
+          filters: const WorkloadFilters(projectId: 'atlas'),
+          now: now,
+        );
+
+        expect(staleSnapshot.suggestedNextItems.map((card) => card.id), [
+          boundaryId,
+        ]);
+        expect(staleSnapshot.revalidationTotal, 2);
+        expect(
+          staleSnapshot.revalidationItems.map((card) => card.id),
+          containsAll([staleId, neverReviewedId]),
+        );
+        expect(
+          staleSnapshot.reviewNeededItems.map((card) => card.id),
+          containsAll([staleId, neverReviewedId]),
+        );
+        expect(
+          staleSnapshot.cards
+              .singleWhere((card) => card.id == staleId)
+              .staleReasons(now),
+          contains('old_last_reviewed_at'),
+        );
+        expect(
+          staleSnapshot.cards
+              .singleWhere((card) => card.id == neverReviewedId)
+              .staleReasons(now),
+          contains('no_last_reviewed_at'),
+        );
+        expect(
+          (staleSnapshot.toJson()['counts'] as Map)['revalidationNeeded'],
+          2,
+        );
+
+        await state.updateWorkloadPlanning(
+          items: [
+            WorkloadItemRef(kind: WorkloadCard.workItemKind, id: staleId),
+          ],
+          lastReviewedAt: now,
+        );
+        final revalidated = await state.getWorkloadSnapshot(
+          filters: const WorkloadFilters(projectId: 'atlas'),
+          now: now,
+        );
+        expect(
+          revalidated.suggestedNextItems.map((card) => card.id),
+          contains(staleId),
+        );
+        expect(
+          revalidated.revalidationItems.map((card) => card.id),
+          isNot(contains(staleId)),
         );
       },
     );

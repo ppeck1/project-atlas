@@ -103,6 +103,7 @@ void main() {
         owner: 'operator',
         status: 'doing',
         readiness: 'ready',
+        lastReviewedAt: DateTime.utc(2026, 7, 17, 11),
       );
 
       final snapshot = (await service.buildSnapshot('atlas'))!;
@@ -120,6 +121,7 @@ void main() {
           'Ready item $index',
           readiness: 'ready',
           suggestedActor: 'codex',
+          lastReviewedAt: DateTime.utc(2026, 7, 17, 11),
         );
       }
 
@@ -226,14 +228,15 @@ void main() {
         p.join(metadataDirectory.path, 'ops_capsule.json'),
       ).writeAsString('{}');
       await _linkObservedPath(db, 'atlas', sourceDirectory.path);
-      await state.addWorkItemToProject(
+      final readyId = await state.addWorkItemToProject(
         'atlas',
         'Implement next slice',
         owner: 'operator',
         readiness: 'ready',
         suggestedActor: 'codex',
+        lastReviewedAt: DateTime.utc(2026, 7, 17, 11),
       );
-      await state.addWorkItemToProject(
+      final reviewId = await state.addWorkItemToProject(
         'atlas',
         'Review agent result',
         owner: 'operator',
@@ -246,7 +249,237 @@ void main() {
       expect(snapshot.recommendation.action, 'Review agent result.');
       expect(snapshot.recommendation.owner, 'human');
       expect(snapshot.recommendation.transition, contains('accept'));
+      final recommendation = snapshot.recommendation.toJson();
+      expect(recommendation['schema'], 'atlas.project_recommendation.v2');
+      expect(recommendation['subject'], {
+        'id': reviewId,
+        'kind': 'work_item',
+        'title': 'Review agent result',
+      });
+      expect(recommendation['actors'], {
+        'accountableOwner': 'operator',
+        'nextActor': 'human',
+      });
+      expect(recommendation['gate'], {
+        'kind': 'review',
+        'instruction': contains('accept'),
+      });
+      expect(recommendation['proof'], {'required': true, 'kind': 'tests'});
+      expect(recommendation['selection'], containsPair('lane', 'review'));
+      expect(snapshot.readyItems.map((item) => item.id), contains(readyId));
     });
+
+    test(
+      'recommendation v2 finishes WIP before selecting fresh ready work',
+      () async {
+        await db.createProject('atlas', 'Project Atlas', DateTime.utc(2026));
+        final sourceDirectory = await Directory.systemTemp.createTemp(
+          'atlas_capsule_wip_',
+        );
+        addTearDown(() => sourceDirectory.delete(recursive: true));
+        final metadataDirectory = Directory(
+          p.join(sourceDirectory.path, '.project'),
+        );
+        await metadataDirectory.create();
+        await File(
+          p.join(metadataDirectory.path, 'project_manifest.json'),
+        ).writeAsString('{"accepted_version":"v1","validation":{}}');
+        await File(
+          p.join(metadataDirectory.path, 'ops_capsule.json'),
+        ).writeAsString('{}');
+        await _linkObservedPath(db, 'atlas', sourceDirectory.path);
+
+        final wipId = await state.addWorkItemToProject(
+          'atlas',
+          'Finish bounded extraction',
+          owner: 'operator',
+          status: 'doing',
+          readiness: 'ready',
+          suggestedActor: 'claude',
+          verificationNeeded: 'smoke',
+          nextAction: 'Complete and verify the in-progress slice.',
+          lastReviewedAt: DateTime.utc(2026, 7, 17, 11),
+        );
+        final readyId = await state.addWorkItemToProject(
+          'atlas',
+          'Start portable export',
+          owner: 'release-owner',
+          readiness: 'ready',
+          priority: 'urgent',
+          size: 'tiny',
+          risk: 'docs_only',
+          suggestedActor: 'codex',
+          verificationNeeded: 'tests',
+          lastReviewedAt: DateTime.utc(2026, 7, 17, 11),
+        );
+
+        final snapshot = (await service.buildSnapshot('atlas'))!;
+        final recommendation = snapshot.recommendation.toJson();
+        final subject = recommendation['subject']! as Map<String, Object?>;
+        final actors = recommendation['actors']! as Map<String, Object?>;
+        final gate = recommendation['gate']! as Map<String, Object?>;
+        final proof = recommendation['proof']! as Map<String, Object?>;
+        final selection = recommendation['selection']! as Map<String, Object?>;
+
+        expect(snapshot.readyItems.map((item) => item.id), contains(readyId));
+        expect(
+          snapshot.inProgressItems.map((item) => item.id),
+          contains(wipId),
+        );
+        expect(
+          snapshot.recommendation.action,
+          'Continue Finish bounded extraction.',
+        );
+        expect(snapshot.recommendation.owner, 'operator');
+        expect(recommendation['schema'], 'atlas.project_recommendation.v2');
+        expect(subject, {
+          'id': wipId,
+          'kind': 'work_item',
+          'title': 'Finish bounded extraction',
+        });
+        expect(actors, {'accountableOwner': 'operator', 'nextActor': 'claude'});
+        expect(gate['kind'], 'none');
+        expect(
+          gate['instruction'],
+          'Complete and verify the in-progress slice.',
+        );
+        expect(proof, {'required': true, 'kind': 'smoke'});
+        expect(selection, {
+          'policy': 'gates_then_wip_then_ready.v1',
+          'lane': 'in_progress',
+          'reason':
+              'Existing work in progress is completed before new work starts.',
+          'wipCount': 1,
+        });
+      },
+    );
+
+    test('stale work is a human revalidation action, not ready work', () async {
+      await db.createProject('atlas', 'Project Atlas', DateTime.utc(2026));
+      await _linkCurrentProtocolEvidence(db, 'atlas');
+      final staleId = await state.addWorkItemToProject(
+        'atlas',
+        'Recheck stale export assumptions',
+        owner: 'operator',
+        readiness: 'ready',
+        suggestedActor: 'codex',
+        nextAction: 'Start portable export.',
+        lastReviewedAt: DateTime.utc(2026, 7, 1),
+      );
+
+      final snapshot = (await service.buildSnapshot('atlas'))!;
+      final revalidation = snapshot.reviewItems.singleWhere(
+        (item) => item.id == staleId,
+      );
+      final transition = revalidation.transition.toLowerCase();
+
+      expect(snapshot.readyItems, isEmpty);
+      expect(revalidation.lane, 'human_must_revalidate');
+      expect(transition, isNot(contains('ready')));
+      expect(transition, isNot(contains('start')));
+      expect(
+        snapshot.recommendation.action,
+        'Revalidate ${revalidation.title}.',
+      );
+      expect(snapshot.recommendation.nextActor, 'human');
+      expect(snapshot.recommendation.gateKind, 'revalidation');
+      expect(snapshot.recommendation.selectionLane, 'revalidation');
+    });
+
+    test('stale ready work does not displace existing WIP', () async {
+      await db.createProject('atlas', 'Project Atlas', DateTime.utc(2026));
+      await _linkCurrentProtocolEvidence(db, 'atlas');
+      final staleId = await state.addWorkItemToProject(
+        'atlas',
+        'Old urgent candidate',
+        owner: 'operator',
+        readiness: 'ready',
+        priority: 'urgent',
+        suggestedActor: 'codex',
+        lastReviewedAt: DateTime.utc(2026, 7, 1),
+      );
+      final wipId = await state.addWorkItemToProject(
+        'atlas',
+        'Finish active bounded slice',
+        owner: 'operator',
+        status: 'doing',
+        readiness: 'ready',
+        suggestedActor: 'claude',
+        lastReviewedAt: DateTime.utc(2026, 7, 17, 11),
+      );
+
+      final snapshot = (await service.buildSnapshot('atlas'))!;
+
+      expect(
+        snapshot.reviewItems.singleWhere((item) => item.id == staleId).lane,
+        'human_must_revalidate',
+      );
+      expect(snapshot.recommendation.subjectId, wipId);
+      expect(snapshot.recommendation.selectionLane, 'in_progress');
+      expect(
+        snapshot.recommendation.action,
+        'Continue Finish active bounded slice.',
+      );
+    });
+
+    test('fresh ready work is selected ahead of a blocked item', () async {
+      await db.createProject('atlas', 'Project Atlas', DateTime.utc(2026));
+      await _linkCurrentProtocolEvidence(db, 'atlas');
+      final readyId = await state.addWorkItemToProject(
+        'atlas',
+        'Execute fresh bounded slice',
+        owner: 'operator',
+        readiness: 'ready',
+        suggestedActor: 'codex',
+        nextAction: 'Execute and attach test evidence.',
+        lastReviewedAt: DateTime.utc(2026, 7, 17, 11),
+      );
+      final blockedId = await state.addWorkItemToProject(
+        'atlas',
+        'Wait for external release window',
+        owner: 'release-owner',
+        readiness: 'blocked',
+        blockedReason: 'Release window is closed.',
+      );
+
+      final snapshot = (await service.buildSnapshot('atlas'))!;
+
+      expect(snapshot.readyItems.map((item) => item.id), contains(readyId));
+      expect(snapshot.blockedItems.map((item) => item.id), contains(blockedId));
+      expect(snapshot.recommendation.subjectId, readyId);
+      expect(snapshot.recommendation.selectionLane, 'ready');
+      expect(
+        snapshot.recommendation.action,
+        'Execute and attach test evidence.',
+      );
+    });
+
+    test(
+      'pending proposal recommendation preserves proposal identity',
+      () async {
+        await db.createProject('atlas', 'Project Atlas', DateTime.utc(2026));
+        await _linkCurrentProtocolEvidence(db, 'atlas');
+        final proposal =
+            await AtlasAgentService(
+              state,
+              now: () => DateTime.utc(2026, 7, 17, 12),
+            ).proposeTaskUpdate(
+              projectId: 'atlas',
+              title: 'Proposed bounded follow-up',
+            );
+
+        final snapshot = (await service.buildSnapshot('atlas'))!;
+        final subject =
+            snapshot.recommendation.toJson()['subject']!
+                as Map<String, Object?>;
+
+        expect(snapshot.pendingAgentProposals, 1);
+        expect(snapshot.recommendation.subjectKind, 'agent_proposal');
+        expect(snapshot.recommendation.subjectId, proposal.proposalId);
+        expect(subject['id'], proposal.proposalId);
+        expect(subject['title'], isNotEmpty);
+      },
+    );
 
     test('redacts local paths from diagnostics and blocks on errors', () async {
       await db.createProject('atlas', 'Project Atlas', DateTime.utc(2026));
@@ -306,6 +539,22 @@ Future<void> _linkObservedPath(
   );
 }
 
+Future<void> _linkCurrentProtocolEvidence(AppDb db, String projectId) async {
+  final sourceDirectory = await Directory.systemTemp.createTemp(
+    'atlas_capsule_current_',
+  );
+  addTearDown(() => sourceDirectory.delete(recursive: true));
+  final metadataDirectory = Directory(p.join(sourceDirectory.path, '.project'));
+  await metadataDirectory.create();
+  await File(
+    p.join(metadataDirectory.path, 'project_manifest.json'),
+  ).writeAsString('{"accepted_version":"v1","validation":{}}');
+  await File(
+    p.join(metadataDirectory.path, 'ops_capsule.json'),
+  ).writeAsString('{}');
+  await _linkObservedPath(db, projectId, sourceDirectory.path);
+}
+
 Future<void> _seed(AppState state, AppDb db) async {
   await db.createProject('atlas', 'Project Atlas', DateTime.utc(2026));
   await db.updateProjectMeta('atlas', {
@@ -338,6 +587,7 @@ Future<void> _seed(AppState state, AppDb db) async {
     suggestedActor: 'codex',
     verificationNeeded: 'tests',
     nextAction: 'Implement the read-only vertical slice.',
+    lastReviewedAt: DateTime.utc(2026, 7, 17, 11),
   );
   await state.addWorkItemToProject(
     'atlas',
