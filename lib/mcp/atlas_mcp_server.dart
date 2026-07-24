@@ -107,18 +107,19 @@ class AtlasMcpAdapter {
       inputSchema: {
         'type': 'object',
         'properties': {
-          'projectId': {'type': 'string'},
-          'readiness': {'type': 'string'},
-          'actor': {'type': 'string'},
-          'risk': {'type': 'string'},
-          'size': {'type': 'string'},
+          'projectId': {'type': 'string', 'minLength': 1},
+          'readiness': {'type': 'string', 'enum': workloadReadinessValues},
+          'actor': {'type': 'string', 'enum': workloadActorValues},
+          'risk': {'type': 'string', 'enum': workloadRiskValues},
+          'size': {'type': 'string', 'enum': workloadSizeValues},
           'blockedOnly': {'type': 'boolean'},
           'blocksProgressOnly': {'type': 'boolean'},
           'reviewNeededOnly': {'type': 'boolean'},
           'staleOnly': {'type': 'boolean'},
           'highPriorityOnly': {'type': 'boolean'},
-          'limit': {'type': 'integer'},
+          'limit': {'type': 'integer', 'minimum': 1, 'maximum': 50},
         },
+        'additionalProperties': false,
       },
     ),
     AtlasMcpTool(
@@ -134,19 +135,20 @@ class AtlasMcpAdapter {
       inputSchema: {
         'type': 'object',
         'properties': {
-          'projectId': {'type': 'string'},
-          'readiness': {'type': 'string'},
-          'actor': {'type': 'string'},
-          'risk': {'type': 'string'},
-          'size': {'type': 'string'},
+          'projectId': {'type': 'string', 'minLength': 1},
+          'readiness': {'type': 'string', 'enum': workloadReadinessValues},
+          'actor': {'type': 'string', 'enum': workloadActorValues},
+          'risk': {'type': 'string', 'enum': workloadRiskValues},
+          'size': {'type': 'string', 'enum': workloadSizeValues},
           'blockedOnly': {'type': 'boolean'},
           'blocksProgressOnly': {'type': 'boolean'},
           'reviewNeededOnly': {'type': 'boolean'},
           'staleOnly': {'type': 'boolean'},
           'highPriorityOnly': {'type': 'boolean'},
-          'limit': {'type': 'integer'},
+          'limit': {'type': 'integer', 'minimum': 1, 'maximum': 50},
         },
         'required': ['projectId'],
+        'additionalProperties': false,
       },
     ),
     AtlasMcpTool(
@@ -156,9 +158,10 @@ class AtlasMcpAdapter {
       inputSchema: {
         'type': 'object',
         'properties': {
-          'projectId': {'type': 'string'},
-          'limit': {'type': 'integer'},
+          'projectId': {'type': 'string', 'minLength': 1},
+          'limit': {'type': 'integer', 'minimum': 1, 'maximum': 50},
         },
+        'additionalProperties': false,
       },
     ),
     AtlasMcpTool(
@@ -490,6 +493,11 @@ class AtlasMcpAdapter {
         data: {...error.toJson(), 'tool': name},
         isError: true,
       );
+    } on WorkloadArgumentException catch (error) {
+      return AtlasMcpCallResult(
+        data: {...error.toJson(), 'tool': name},
+        isError: true,
+      );
     } catch (error) {
       return AtlasMcpCallResult(
         data: {'error': error.toString(), 'tool': name},
@@ -525,7 +533,7 @@ class AtlasMcpAdapter {
             .toList(),
       'atlas.workload_snapshot' => (await agent.workloadSnapshot(
         filters: _workloadFilters(args),
-        suggestionLimit: _int(args, 'limit') ?? 5,
+        suggestionLimit: _workloadLimit(args),
       )).toJson(),
       'atlas.project_planning_context' =>
         (await agent.getProjectPlanningContext(
@@ -534,11 +542,11 @@ class AtlasMcpAdapter {
       'atlas.project_workload' => (await agent.projectWorkload(
         _requiredString(args, 'projectId'),
         filters: _workloadFilters(args),
-        suggestionLimit: _int(args, 'limit') ?? 5,
+        suggestionLimit: _workloadLimit(args),
       )).toJson(),
       'atlas.suggest_next_work' => await agent.suggestNextWork(
-        projectId: _string(args, 'projectId'),
-        limit: _int(args, 'limit') ?? 5,
+        projectId: _suggestProjectId(args),
+        limit: _workloadLimit(args),
       ),
       'atlas.work_item_context_bundle' => await agent.workItemContextBundle(
         _requiredString(args, 'workItemId'),
@@ -803,19 +811,99 @@ class AtlasMcpAdapter {
     return result;
   }
 
-  WorkloadFilters _workloadFilters(Map<String, Object?> args) =>
-      WorkloadFilters(
-        projectId: _string(args, 'projectId'),
-        readiness: _string(args, 'readiness'),
-        actor: _string(args, 'actor'),
-        risk: _string(args, 'risk'),
-        size: _string(args, 'size'),
-        blockedOnly: _bool(args, 'blockedOnly') ?? false,
-        blocksProgressOnly: _bool(args, 'blocksProgressOnly') ?? false,
-        reviewNeededOnly: _bool(args, 'reviewNeededOnly') ?? false,
-        staleOnly: _bool(args, 'staleOnly') ?? false,
-        highPriorityOnly: _bool(args, 'highPriorityOnly') ?? false,
-      );
+  WorkloadFilters _workloadFilters(Map<String, Object?> args) {
+    _validateAllowedKeys(args, const {
+      'projectId',
+      'readiness',
+      'actor',
+      'risk',
+      'size',
+      'blockedOnly',
+      'blocksProgressOnly',
+      'reviewNeededOnly',
+      'staleOnly',
+      'highPriorityOnly',
+      'limit',
+    });
+    return WorkloadFilters(
+      projectId: _workloadProjectId(args),
+      readiness: _workloadOption(args, 'readiness', workloadReadinessValues),
+      actor: _workloadOption(args, 'actor', workloadActorValues),
+      risk: _workloadOption(args, 'risk', workloadRiskValues),
+      size: _workloadOption(args, 'size', workloadSizeValues),
+      blockedOnly: _workloadBool(args, 'blockedOnly'),
+      blocksProgressOnly: _workloadBool(args, 'blocksProgressOnly'),
+      reviewNeededOnly: _workloadBool(args, 'reviewNeededOnly'),
+      staleOnly: _workloadBool(args, 'staleOnly'),
+      highPriorityOnly: _workloadBool(args, 'highPriorityOnly'),
+    );
+  }
+
+  String? _suggestProjectId(Map<String, Object?> args) {
+    _validateAllowedKeys(args, const {'projectId', 'limit'});
+    return _workloadProjectId(args);
+  }
+
+  void _validateAllowedKeys(
+    Map<String, Object?> args,
+    Set<String> allowedKeys,
+  ) {
+    for (final key in args.keys) {
+      if (!allowedKeys.contains(key)) {
+        throw WorkloadArgumentException(
+          field: key,
+          receivedValue: args[key],
+          allowedValues: allowedKeys.toList(growable: false)..sort(),
+        );
+      }
+    }
+  }
+
+  String? _workloadProjectId(Map<String, Object?> args) {
+    if (!args.containsKey('projectId')) return null;
+    final value = args['projectId'];
+    if (value is String && value.trim().isNotEmpty) return value.trim();
+    throw WorkloadArgumentException(
+      field: 'projectId',
+      receivedValue: value,
+      allowedValues: const ['non-empty visible project id'],
+    );
+  }
+
+  String? _workloadOption(
+    Map<String, Object?> args,
+    String field,
+    List<String> allowedValues,
+  ) {
+    if (!args.containsKey(field)) return null;
+    return requireWorkloadOption(
+      args[field],
+      field: field,
+      allowedValues: allowedValues,
+    );
+  }
+
+  bool _workloadBool(Map<String, Object?> args, String field) {
+    if (!args.containsKey(field)) return false;
+    final value = args[field];
+    if (value is bool) return value;
+    throw WorkloadArgumentException(
+      field: field,
+      receivedValue: value,
+      allowedValues: const ['true', 'false'],
+    );
+  }
+
+  int _workloadLimit(Map<String, Object?> args) {
+    if (!args.containsKey('limit')) return 5;
+    final value = args['limit'];
+    if (value is int && value >= 1 && value <= 50) return value;
+    throw WorkloadArgumentException(
+      field: 'limit',
+      receivedValue: value,
+      allowedValues: const ['integer from 1 through 50'],
+    );
+  }
 
   Map<String, Object?> _objectMap(Object? value) {
     if (value is! Map) return const {};

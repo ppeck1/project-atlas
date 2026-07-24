@@ -64,6 +64,234 @@ void main() {
       }
     });
 
+    test('advertises bounded workload filter schemas', () {
+      final tools = {for (final tool in adapter.listTools()) tool.name: tool};
+      for (final name in [
+        'atlas.workload_snapshot',
+        'atlas.project_workload',
+      ]) {
+        final schema = tools[name]!.inputSchema;
+        final properties = schema['properties'] as Map;
+
+        expect(schema['additionalProperties'], isFalse, reason: name);
+        expect(
+          (properties['projectId'] as Map)['minLength'],
+          1,
+          reason: '$name projectId',
+        );
+        expect((properties['readiness'] as Map)['enum'], [
+          'ready',
+          'blocked',
+          'needs_decision',
+          'needs_context',
+          'review_needed',
+        ], reason: '$name readiness');
+        expect((properties['actor'] as Map)['enum'], [
+          'user',
+          'codex',
+          'claude',
+          'local_llm',
+          'manual_review',
+        ], reason: '$name actor');
+        expect((properties['risk'] as Map)['enum'], [
+          'docs_only',
+          'low_code',
+          'medium_code',
+          'db_schema',
+          'release',
+          'external_facing',
+        ], reason: '$name risk');
+        expect((properties['size'] as Map)['enum'], [
+          'tiny',
+          'small',
+          'medium',
+          'large',
+        ], reason: '$name size');
+        for (final field in [
+          'blockedOnly',
+          'blocksProgressOnly',
+          'reviewNeededOnly',
+          'staleOnly',
+          'highPriorityOnly',
+        ]) {
+          expect(
+            (properties[field] as Map)['type'],
+            'boolean',
+            reason: '$name $field',
+          );
+        }
+        expect(properties['limit'], {
+          'type': 'integer',
+          'minimum': 1,
+          'maximum': 50,
+        }, reason: '$name limit');
+      }
+
+      final suggestSchema = tools['atlas.suggest_next_work']!.inputSchema;
+      final suggestProperties = suggestSchema['properties'] as Map;
+      expect(suggestSchema['additionalProperties'], isFalse);
+      expect(suggestProperties['projectId'], {
+        'type': 'string',
+        'minLength': 1,
+      });
+      expect(suggestProperties['limit'], {
+        'type': 'integer',
+        'minimum': 1,
+        'maximum': 50,
+      });
+    });
+
+    test('returns typed diagnostics for invalid workload filters', () async {
+      await db.createProject('atlas', 'Atlas', DateTime(2026, 1, 1));
+
+      final cases =
+          <
+            ({
+              String tool,
+              Map<String, Object?> arguments,
+              String field,
+              Object? receivedValue,
+              List<String> allowedValues,
+            })
+          >[
+            (
+              tool: 'atlas.workload_snapshot',
+              arguments: {'readiness': 'almost_ready'},
+              field: 'readiness',
+              receivedValue: 'almost_ready',
+              allowedValues: [
+                'ready',
+                'blocked',
+                'needs_decision',
+                'needs_context',
+                'review_needed',
+              ],
+            ),
+            (
+              tool: 'atlas.workload_snapshot',
+              arguments: {'actor': 'robot'},
+              field: 'actor',
+              receivedValue: 'robot',
+              allowedValues: [
+                'user',
+                'codex',
+                'claude',
+                'local_llm',
+                'manual_review',
+              ],
+            ),
+            (
+              tool: 'atlas.workload_snapshot',
+              arguments: {'risk': 'no_risk'},
+              field: 'risk',
+              receivedValue: 'no_risk',
+              allowedValues: [
+                'docs_only',
+                'low_code',
+                'medium_code',
+                'db_schema',
+                'release',
+                'external_facing',
+              ],
+            ),
+            (
+              tool: 'atlas.workload_snapshot',
+              arguments: {'size': 'enormous'},
+              field: 'size',
+              receivedValue: 'enormous',
+              allowedValues: ['tiny', 'small', 'medium', 'large'],
+            ),
+            for (final field in [
+              'blockedOnly',
+              'blocksProgressOnly',
+              'reviewNeededOnly',
+              'staleOnly',
+              'highPriorityOnly',
+            ])
+              (
+                tool: 'atlas.workload_snapshot',
+                arguments: {field: 'true'},
+                field: field,
+                receivedValue: 'true',
+                allowedValues: ['true', 'false'],
+              ),
+            (
+              tool: 'atlas.workload_snapshot',
+              arguments: {'projectId': '   '},
+              field: 'projectId',
+              receivedValue: '   ',
+              allowedValues: ['non-empty visible project id'],
+            ),
+            (
+              tool: 'atlas.project_workload',
+              arguments: {'projectId': 'missing'},
+              field: 'projectId',
+              receivedValue: 'missing',
+              allowedValues: ['visible project id'],
+            ),
+            (
+              tool: 'atlas.workload_snapshot',
+              arguments: {'blockOnly': true},
+              field: 'blockOnly',
+              receivedValue: true,
+              allowedValues: [
+                'actor',
+                'blockedOnly',
+                'blocksProgressOnly',
+                'highPriorityOnly',
+                'limit',
+                'projectId',
+                'readiness',
+                'reviewNeededOnly',
+                'risk',
+                'size',
+                'staleOnly',
+              ],
+            ),
+            (
+              tool: 'atlas.suggest_next_work',
+              arguments: {'limit': 0},
+              field: 'limit',
+              receivedValue: 0,
+              allowedValues: ['integer from 1 through 50'],
+            ),
+            (
+              tool: 'atlas.suggest_next_work',
+              arguments: {'limit': 51},
+              field: 'limit',
+              receivedValue: 51,
+              allowedValues: ['integer from 1 through 50'],
+            ),
+            (
+              tool: 'atlas.suggest_next_work',
+              arguments: {'projectId': 42},
+              field: 'projectId',
+              receivedValue: 42,
+              allowedValues: ['non-empty visible project id'],
+            ),
+          ];
+
+      for (final testCase in cases) {
+        final result = await adapter.callTool(
+          testCase.tool,
+          testCase.arguments,
+        );
+
+        expect(
+          result.isError,
+          isTrue,
+          reason: '${testCase.tool} ${testCase.field}',
+        );
+        expect(result.data, {
+          'code': 'invalid_argument',
+          'field': testCase.field,
+          'receivedValue': testCase.receivedValue,
+          'allowedValues': testCase.allowedValues,
+          'tool': testCase.tool,
+        }, reason: '${testCase.tool} ${testCase.field}');
+      }
+    });
+
     test('dispatches read tools with JSON-safe results', () async {
       await db.createProject('bravo', 'Bravo', DateTime(2026, 1, 1));
       await db.createProject('alpha', 'Alpha', DateTime(2026, 1, 1));
@@ -269,6 +497,7 @@ void main() {
         suggestedActor: 'codex',
         verificationNeeded: 'tests',
         nextAction: 'Run workload tests.',
+        lastReviewedAt: DateTime.now(),
       );
       await db.enqueueLlmTask(
         projectId: 'atlas',
@@ -289,7 +518,17 @@ void main() {
       final draftCountBefore = await _rowCount(db, 'drafts');
 
       final snapshot = await adapter.callTool('atlas.workload_snapshot', {
+        'projectId': 'atlas',
+        'readiness': 'ready',
         'actor': 'codex',
+        'risk': 'docs_only',
+        'size': 'tiny',
+        'blockedOnly': false,
+        'blocksProgressOnly': false,
+        'reviewNeededOnly': false,
+        'staleOnly': false,
+        'highPriorityOnly': false,
+        'limit': 5,
       });
       final projectWorkload = await adapter.callTool('atlas.project_workload', {
         'projectId': 'atlas',

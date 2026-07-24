@@ -767,6 +767,9 @@ class AtlasAgentService {
     );
     final validation = capsule?.toJson()['validation'];
     final observation = await state.getLatestLocalProjectObservation(projectId);
+    final inProgress = workload.cards
+        .where((card) => card.boardGroup == 'in_progress')
+        .toList(growable: false);
 
     return AtlasProjectPlanningContext(
       generatedAt: DateTime.now(),
@@ -785,7 +788,8 @@ class AtlasAgentService {
         'acceptedVersion': _planningSafeString(
           capsule?.projectManifest?['version'],
         ),
-        'currentActiveTask': _firstCardTitle(workload.suggestedNextItems),
+        'currentActiveTask': _firstCardTitle(inProgress),
+        'workInProgressCount': inProgress.length,
         'latestAcceptedCheckpoint': _latestAcceptedCheckpoint(capsule),
         'currentBranchOrPhase': status.phase,
         'knownDirtyTreeState': {
@@ -799,27 +803,31 @@ class AtlasAgentService {
         'blockedOrDeferredItems': workload.cards
             .where((card) => card.blocksProgress)
             .take(5)
-            .map(_planningCardDigest)
+            .map((card) => _planningCardDigest(card, now: workload.generatedAt))
             .toList(growable: false),
       },
       workload: {
         'counts': workload.toJson()['counts'],
         'readyItems': workload.suggestedNextItems
             .take(5)
-            .map(_planningCardDigest)
+            .map((card) => _planningCardDigest(card, now: workload.generatedAt))
             .toList(growable: false),
         'blockedItems': workload.cards
             .where((card) => card.blocksProgress)
             .take(5)
-            .map(_planningCardDigest)
+            .map((card) => _planningCardDigest(card, now: workload.generatedAt))
             .toList(growable: false),
         'reviewNeededItems': workload.reviewNeededItems
             .take(5)
-            .map(_planningCardDigest)
+            .map((card) => _planningCardDigest(card, now: workload.generatedAt))
+            .toList(growable: false),
+        'revalidationItems': workload.revalidationItems
+            .take(5)
+            .map((card) => _planningCardDigest(card, now: workload.generatedAt))
             .toList(growable: false),
         'planningCandidateItems': workload.planningCandidateItems
             .take(5)
-            .map(_planningCardDigest)
+            .map((card) => _planningCardDigest(card, now: workload.generatedAt))
             .toList(growable: false),
       },
       safeConstraints: safePlanningConstraints(),
@@ -842,10 +850,20 @@ class AtlasAgentService {
   Future<WorkloadSnapshot> workloadSnapshot({
     WorkloadFilters filters = const WorkloadFilters(),
     int suggestionLimit = 5,
-  }) => state.getWorkloadSnapshot(
-    filters: filters,
-    suggestionLimit: suggestionLimit,
-  );
+  }) async {
+    final projectId = cleanWorkloadText(filters.projectId);
+    if (projectId != null && await _visibleProject(projectId) == null) {
+      throw WorkloadArgumentException(
+        field: 'projectId',
+        receivedValue: filters.projectId,
+        allowedValues: const ['visible project id'],
+      );
+    }
+    return state.getWorkloadSnapshot(
+      filters: filters,
+      suggestionLimit: suggestionLimit,
+    );
+  }
 
   Future<WorkloadSnapshot> projectWorkload(
     String projectId, {
@@ -854,7 +872,11 @@ class AtlasAgentService {
   }) async {
     final project = await _visibleProject(projectId);
     if (project == null) {
-      throw StateError('Project not found or not visible: $projectId.');
+      throw WorkloadArgumentException(
+        field: 'projectId',
+        receivedValue: projectId,
+        allowedValues: const ['visible project id'],
+      );
     }
     return state.getWorkloadSnapshot(
       filters: filters.copyWith(projectId: project.id),
@@ -866,20 +888,31 @@ class AtlasAgentService {
     String? projectId,
     int limit = 5,
   }) async {
+    if (limit < 1 || limit > 50) {
+      throw WorkloadArgumentException(
+        field: 'limit',
+        receivedValue: limit,
+        allowedValues: const ['integer from 1 through 50'],
+      );
+    }
     final cleanProjectId = _clean(projectId);
     final filters = cleanProjectId == null
         ? const WorkloadFilters()
         : WorkloadFilters(projectId: cleanProjectId);
     if (cleanProjectId != null &&
         await _visibleProject(cleanProjectId) == null) {
-      throw StateError('Project not found or not visible: $cleanProjectId.');
+      throw WorkloadArgumentException(
+        field: 'projectId',
+        receivedValue: cleanProjectId,
+        allowedValues: const ['visible project id'],
+      );
     }
     final snapshot = await state.getWorkloadSnapshot(
       filters: filters,
-      suggestionLimit: limit <= 0 ? 5 : limit,
+      suggestionLimit: limit,
     );
     return snapshot.suggestedNextItems
-        .take(limit <= 0 ? 5 : limit)
+        .take(limit)
         .map((card) => card.toJson(now: snapshot.generatedAt))
         .toList(growable: false);
   }
@@ -2402,7 +2435,10 @@ class AtlasAgentService {
     'noAutonomousExecution': true,
   };
 
-  static Map<String, Object?> _planningCardDigest(WorkloadCard card) => {
+  static Map<String, Object?> _planningCardDigest(
+    WorkloadCard card, {
+    required DateTime now,
+  }) => {
     'id': card.id,
     'kind': card.kind,
     'title': _planningSafeString(card.title),
@@ -2419,8 +2455,9 @@ class AtlasAgentService {
     'blockerReason': _planningSafeString(card.blockerReason),
     'planningNotes': _planningSafeString(card.planningNotes),
     'lastReviewedAt': card.lastReviewedAt?.toIso8601String(),
-    'stale': card.isStale(DateTime.now()),
-    'staleReasons': card.staleReasons(DateTime.now()),
+    'stale': card.isStale(now),
+    'staleReasons': card.staleReasons(now),
+    'planningValidationIssues': card.planningValidationIssues,
     'originKind': card.originKind,
     'showInMainWorkboard': card.showInMainWorkboard,
   };

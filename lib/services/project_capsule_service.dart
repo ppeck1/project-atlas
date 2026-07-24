@@ -77,51 +77,65 @@ class ProjectCapsuleAction {
     required this.blockerReason,
   });
 
-  factory ProjectCapsuleAction.fromCard(WorkloadCard card) {
-    final lane = switch (card.boardGroup) {
-      'ready' =>
-        card.suggestedActor == 'user' ? 'ready_for_human' : 'ready_for_agent',
-      'needs_decision' => 'human_must_decide',
-      'in_progress' => card.isLlmQueueItem ? 'agent_working' : 'in_progress',
-      'review_needed' => 'ready_for_acceptance',
-      'blocked' => 'waiting_on_evidence',
-      _ => card.boardGroup,
-    };
-    final whyHere = switch (card.boardGroup) {
-      'ready' =>
-        'Atlas ranked this as ready work for ${workloadLabel(card.suggestedActor)}.',
-      'needs_decision' =>
-        card.readiness == 'needs_context'
-            ? 'Shared context is incomplete, so work should not start yet.'
-            : 'A human decision is required before this work can become ready.',
-      'in_progress' => 'The item is already being worked.',
-      'review_needed' =>
-        'Work exists, but review or verification is required before acceptance.',
-      'blocked' =>
-        card.blockerReason == null
-            ? 'The item is blocked or waiting.'
-            : 'The item is waiting on: ${card.blockerReason}',
-      _ => 'Atlas grouped this item as ${workloadLabel(card.boardGroup)}.',
-    };
-    final transition =
-        _clean(card.nextAction) ??
-        switch (card.boardGroup) {
-          'ready' =>
-            card.verificationNeeded == 'none'
-                ? 'Start the work, then record the result.'
-                : 'Start the work, then attach ${workloadLabel(card.verificationNeeded)} verification.',
-          'needs_decision' =>
-            'Record the missing decision or context, then mark the item ready.',
-          'in_progress' =>
-            'Complete the work and submit its result for the required review.',
-          'review_needed' =>
-            'Review the result and accept, reject, or request revision.',
-          'blocked' =>
-            card.blockerReason == null
-                ? 'Record and resolve the blocker before resuming.'
-                : 'Resolve the stated blocker, then reassess readiness.',
-          _ => 'Review the item and record its next valid transition.',
-        };
+  factory ProjectCapsuleAction.fromCard(
+    WorkloadCard card, {
+    bool requiresRevalidation = false,
+  }) {
+    final lane = requiresRevalidation
+        ? 'human_must_revalidate'
+        : switch (card.boardGroup) {
+            'ready' =>
+              card.suggestedActor == 'user'
+                  ? 'ready_for_human'
+                  : 'ready_for_agent',
+            'needs_decision' => 'human_must_decide',
+            'in_progress' =>
+              card.isLlmQueueItem ? 'agent_working' : 'in_progress',
+            'review_needed' => 'ready_for_acceptance',
+            'blocked' => 'waiting_on_evidence',
+            _ => card.boardGroup,
+          };
+    final whyHere = requiresRevalidation
+        ? 'Review evidence is missing or older than 14 days, so this item '
+              'cannot start yet.'
+        : switch (card.boardGroup) {
+            'ready' =>
+              'Atlas ranked this as ready work for ${workloadLabel(card.suggestedActor)}.',
+            'needs_decision' =>
+              card.readiness == 'needs_context'
+                  ? 'Shared context is incomplete, so work should not start yet.'
+                  : 'A human decision is required before this work can become ready.',
+            'in_progress' => 'The item is already being worked.',
+            'review_needed' =>
+              'Work exists, but review or verification is required before acceptance.',
+            'blocked' =>
+              card.blockerReason == null
+                  ? 'The item is blocked or waiting.'
+                  : 'The item is waiting on: ${card.blockerReason}',
+            _ =>
+              'Atlas grouped this item as ${workloadLabel(card.boardGroup)}.',
+          };
+    final transition = requiresRevalidation
+        ? 'Review the planning evidence and mark the item reviewed before '
+              'execution.'
+        : _clean(card.nextAction) ??
+              switch (card.boardGroup) {
+                'ready' =>
+                  card.verificationNeeded == 'none'
+                      ? 'Start the work, then record the result.'
+                      : 'Start the work, then attach ${workloadLabel(card.verificationNeeded)} verification.',
+                'needs_decision' =>
+                  'Record the missing decision or context, then mark the item ready.',
+                'in_progress' =>
+                  'Complete the work and submit its result for the required review.',
+                'review_needed' =>
+                  'Review the result and accept, reject, or request revision.',
+                'blocked' =>
+                  card.blockerReason == null
+                      ? 'Record and resolve the blocker before resuming.'
+                      : 'Resolve the stated blocker, then reassess readiness.',
+                _ => 'Review the item and record its next valid transition.',
+              };
     return ProjectCapsuleAction(
       id: card.id,
       kind: card.kind,
@@ -163,19 +177,54 @@ class ProjectCapsuleRecommendation {
   final String rationale;
   final String owner;
   final String transition;
+  final String? subjectId;
+  final String? subjectKind;
+  final String? subjectTitle;
+  final String accountableOwner;
+  final String nextActor;
+  final String gateKind;
+  final String gateInstruction;
+  final bool proofRequired;
+  final String proofKind;
+  final String selectionLane;
+  final String selectionReason;
+  final int wipCount;
 
   const ProjectCapsuleRecommendation({
     required this.action,
     required this.rationale,
     required this.owner,
     required this.transition,
+    this.subjectId,
+    this.subjectKind,
+    this.subjectTitle,
+    this.accountableOwner = 'human',
+    this.nextActor = 'human',
+    this.gateKind = 'none',
+    this.gateInstruction = 'No gate is recorded.',
+    this.proofRequired = false,
+    this.proofKind = 'none',
+    this.selectionLane = 'fallback',
+    this.selectionReason = 'No structured selection reason was recorded.',
+    this.wipCount = 0,
   });
 
   Map<String, Object?> toJson() => {
+    'schema': 'atlas.project_recommendation.v2',
     'action': action,
     'rationale': rationale,
     'owner': owner,
     'transition': transition,
+    'subject': {'id': subjectId, 'kind': subjectKind, 'title': subjectTitle},
+    'actors': {'accountableOwner': accountableOwner, 'nextActor': nextActor},
+    'gate': {'kind': gateKind, 'instruction': gateInstruction},
+    'proof': {'required': proofRequired, 'kind': proofKind},
+    'selection': {
+      'policy': 'gates_then_wip_then_ready.v1',
+      'lane': selectionLane,
+      'reason': selectionReason,
+      'wipCount': wipCount,
+    },
   };
 }
 
@@ -508,7 +557,12 @@ class ProjectCapsuleService {
     final decisionItems = actionsFor('needs_decision');
     final inProgressItems = actionsFor('in_progress');
     final reviewItems = workload.reviewNeededItems
-        .map(ProjectCapsuleAction.fromCard)
+        .map(
+          (card) => ProjectCapsuleAction.fromCard(
+            card,
+            requiresRevalidation: card.requiresRevalidation(generatedAt),
+          ),
+        )
         .toList(growable: false);
     final blockedItems = workload.cards
         .where((card) => card.blocksProgress)
@@ -606,6 +660,10 @@ class ProjectCapsuleService {
         'revisionCount': truthState?.revisionCount ?? 0,
         'recorded': truthState?.headMatchesCurrent ?? false,
       },
+      'listOrdering': {
+        'decisions': 'createdAt_desc,id_desc',
+        'risks': 'createdAt_desc,id_desc',
+      },
     };
 
     return ProjectCapsuleSnapshot.derived(
@@ -636,8 +694,10 @@ class ProjectCapsuleService {
       reviewItems: reviewItems,
       blockedItems: blockedItems,
       listTotals: listTotals,
-      decisions: brief.decisions.take(5).toList(growable: false),
-      risks: brief.risks.take(5).toList(growable: false),
+      decisions: _orderedRecent(
+        brief.decisions,
+      ).take(5).toList(growable: false),
+      risks: _orderedRecent(brief.risks).take(5).toList(growable: false),
       gaps: gaps,
       warnings: warnings,
       errors: errors,
@@ -655,6 +715,12 @@ class ProjectCapsuleService {
     required List<ProjectCapsuleAction> reviewItems,
     required List<ProjectCapsuleAction> blockedItems,
   }) {
+    final acceptanceReviewItems = reviewItems
+        .where((item) => item.lane != 'human_must_revalidate')
+        .toList(growable: false);
+    final revalidationItems = reviewItems
+        .where((item) => item.lane == 'human_must_revalidate')
+        .toList(growable: false);
     if (bootstrap.capsule.errors.isNotEmpty) {
       return const ProjectCapsuleRecommendation(
         action: 'Resolve protocol evidence errors before selecting work.',
@@ -663,6 +729,11 @@ class ProjectCapsuleService {
         owner: 'human',
         transition:
             'Open Sources & Health, resolve the errors, then refresh Capsule.',
+        gateKind: 'protocol_evidence',
+        gateInstruction:
+            'Resolve protocol evidence errors before selecting work.',
+        selectionLane: 'gate',
+        selectionReason: 'Protocol evidence failed validation.',
       );
     }
     final freshnessAction = _clean(
@@ -675,10 +746,20 @@ class ProjectCapsuleService {
             'Project evidence is ${bootstrap.freshness.status}; reconcile it before committing to work.',
         owner: 'human',
         transition: 'Complete the freshness preflight, then refresh Capsule.',
+        gateKind: 'freshness',
+        gateInstruction: freshnessAction,
+        selectionLane: 'gate',
+        selectionReason: 'Freshness preflight is required before planning.',
+        wipCount: inProgressItems.length,
       );
     }
     if (bootstrap.pendingAgentProposals.isNotEmpty) {
-      final title = _clean(bootstrap.pendingAgentProposals.first['title']);
+      final proposal = bootstrap.pendingAgentProposals.first;
+      final title = _clean(proposal['title']);
+      final proposalId =
+          _clean(proposal['proposalId']) ??
+          _clean(proposal['draftId']) ??
+          _clean(proposal['id']);
       return ProjectCapsuleRecommendation(
         action: title == null
             ? 'Review pending agent proposal.'
@@ -686,10 +767,20 @@ class ProjectCapsuleService {
         rationale: 'Agent output is waiting at the human acceptance boundary.',
         owner: 'human',
         transition: 'Accept, reject, or request revision with evidence.',
+        subjectId: proposalId,
+        subjectKind: 'agent_proposal',
+        subjectTitle: title,
+        gateKind: 'acceptance',
+        gateInstruction: 'Accept, reject, or request revision with evidence.',
+        proofRequired: true,
+        proofKind: 'acceptance_evidence',
+        selectionLane: 'gate',
+        selectionReason: 'Pending agent output is awaiting human acceptance.',
+        wipCount: inProgressItems.length,
       );
     }
-    if (reviewItems.isNotEmpty) {
-      final item = reviewItems.first;
+    if (acceptanceReviewItems.isNotEmpty) {
+      final item = acceptanceReviewItems.first;
       return ProjectCapsuleRecommendation(
         action: item.title.toLowerCase().startsWith('review ')
             ? '${item.title}.'
@@ -697,6 +788,18 @@ class ProjectCapsuleService {
         rationale: item.whyHere,
         owner: 'human',
         transition: item.transition,
+        subjectId: item.id,
+        subjectKind: item.kind,
+        subjectTitle: item.title,
+        accountableOwner: item.owner,
+        nextActor: 'human',
+        gateKind: 'review',
+        gateInstruction: item.transition,
+        proofRequired: true,
+        proofKind: item.verificationNeeded,
+        selectionLane: 'review',
+        selectionReason: 'Review and verification precede new execution.',
+        wipCount: inProgressItems.length,
       );
     }
     if (decisionItems.isNotEmpty) {
@@ -706,6 +809,63 @@ class ProjectCapsuleService {
         rationale: item.whyHere,
         owner: 'human',
         transition: item.transition,
+        subjectId: item.id,
+        subjectKind: item.kind,
+        subjectTitle: item.title,
+        accountableOwner: item.owner,
+        nextActor: 'human',
+        gateKind: 'decision',
+        gateInstruction: item.transition,
+        proofRequired: true,
+        proofKind: 'recorded_decision',
+        selectionLane: 'decision',
+        selectionReason: 'A recorded decision is required before execution.',
+        wipCount: inProgressItems.length,
+      );
+    }
+    if (inProgressItems.isNotEmpty) {
+      final item = inProgressItems.first;
+      return ProjectCapsuleRecommendation(
+        action: 'Continue ${item.title}.',
+        rationale: item.whyHere,
+        owner: item.owner,
+        transition: item.transition,
+        subjectId: item.id,
+        subjectKind: item.kind,
+        subjectTitle: item.title,
+        accountableOwner: item.owner,
+        nextActor: item.suggestedActor,
+        gateKind: 'none',
+        gateInstruction: item.transition,
+        proofRequired: item.verificationNeeded != 'none',
+        proofKind: item.verificationNeeded,
+        selectionLane: 'in_progress',
+        selectionReason:
+            'Existing work in progress is completed before new work starts.',
+        wipCount: inProgressItems.length,
+      );
+    }
+    if (blockedItems.isNotEmpty &&
+        readyItems.isEmpty &&
+        revalidationItems.isEmpty) {
+      final item = blockedItems.first;
+      return ProjectCapsuleRecommendation(
+        action: 'Resolve the blocker for ${item.title}.',
+        rationale: item.whyHere,
+        owner: 'human',
+        transition: item.transition,
+        subjectId: item.id,
+        subjectKind: item.kind,
+        subjectTitle: item.title,
+        accountableOwner: item.owner,
+        nextActor: 'human',
+        gateKind: 'blocker',
+        gateInstruction: item.transition,
+        proofRequired: true,
+        proofKind: 'blocker_resolution',
+        selectionLane: 'blocked',
+        selectionReason: 'No executable work precedes the recorded blocker.',
+        wipCount: inProgressItems.length,
       );
     }
     if (readyItems.isNotEmpty) {
@@ -715,24 +875,40 @@ class ProjectCapsuleService {
         rationale: item.whyHere,
         owner: item.owner,
         transition: item.transition,
+        subjectId: item.id,
+        subjectKind: item.kind,
+        subjectTitle: item.title,
+        accountableOwner: item.owner,
+        nextActor: item.suggestedActor,
+        gateKind: 'none',
+        gateInstruction: item.transition,
+        proofRequired: item.verificationNeeded != 'none',
+        proofKind: item.verificationNeeded,
+        selectionLane: 'ready',
+        selectionReason: 'No higher-priority gate or work in progress remains.',
+        wipCount: inProgressItems.length,
       );
     }
-    if (blockedItems.isNotEmpty) {
-      final item = blockedItems.first;
+    if (revalidationItems.isNotEmpty) {
+      final item = revalidationItems.first;
       return ProjectCapsuleRecommendation(
-        action: 'Resolve the blocker for ${item.title}.',
+        action: 'Revalidate ${item.title}.',
         rationale: item.whyHere,
         owner: 'human',
         transition: item.transition,
-      );
-    }
-    if (inProgressItems.isNotEmpty) {
-      final item = inProgressItems.first;
-      return ProjectCapsuleRecommendation(
-        action: 'Monitor ${item.title}.',
-        rationale: item.whyHere,
-        owner: item.owner,
-        transition: item.transition,
+        subjectId: item.id,
+        subjectKind: item.kind,
+        subjectTitle: item.title,
+        accountableOwner: item.owner,
+        nextActor: 'human',
+        gateKind: 'revalidation',
+        gateInstruction: item.transition,
+        proofRequired: true,
+        proofKind: 'fresh_review_evidence',
+        selectionLane: 'revalidation',
+        selectionReason:
+            'No fresh execution-ready work remains; stale work needs review.',
+        wipCount: inProgressItems.length,
       );
     }
     return ProjectCapsuleRecommendation(
@@ -741,6 +917,14 @@ class ProjectCapsuleService {
       owner: 'human',
       transition:
           'Record a bounded next action with an owner and verification.',
+      gateKind: 'planning',
+      gateInstruction:
+          'Record a bounded next action with an owner and verification.',
+      proofRequired: true,
+      proofKind: 'recorded_plan',
+      selectionLane: 'fallback',
+      selectionReason: 'No executable, review, decision, or WIP item exists.',
+      wipCount: inProgressItems.length,
     );
   }
 }
@@ -748,6 +932,20 @@ class ProjectCapsuleService {
 Map<String, Object?> _objectMap(Object? value) {
   if (value is! Map) return const {};
   return value.map((key, item) => MapEntry('$key', item));
+}
+
+List<Map<String, Object?>> _orderedRecent(
+  Iterable<Map<String, Object?>> values,
+) {
+  final result = values.map(Map<String, Object?>.from).toList(growable: false);
+  result.sort((a, b) {
+    final created = '${b['createdAt'] ?? ''}'.compareTo(
+      '${a['createdAt'] ?? ''}',
+    );
+    if (created != 0) return created;
+    return '${b['id'] ?? ''}'.compareTo('${a['id'] ?? ''}');
+  });
+  return result;
 }
 
 Map<String, Object?> _deepFreezeMap(Map<String, Object?> value) =>

@@ -1010,6 +1010,11 @@ class AppState extends ChangeNotifier {
     String? planningNotes,
     DateTime? lastReviewedAt,
   }) async {
+    final validReadiness = requireWorkloadReadiness(readiness);
+    final validSize = requireWorkloadSize(size);
+    final validRisk = requireWorkloadRisk(risk);
+    final validActor = requireWorkloadActor(suggestedActor);
+    final validVerification = requireWorkloadVerification(verificationNeeded);
     await db.logEvent(
       area: 'ui',
       action: 'create_task_request',
@@ -1027,11 +1032,11 @@ class AppState extends ChangeNotifier {
       dueAt: dueAt,
       source: source,
       blockedReason: blockedReason,
-      readiness: normalizeWorkloadReadiness(readiness),
-      size: normalizeWorkloadSize(size),
-      risk: normalizeWorkloadRisk(risk),
-      suggestedActor: normalizeWorkloadActor(suggestedActor),
-      verificationNeeded: normalizeWorkloadVerification(verificationNeeded),
+      readiness: validReadiness,
+      size: validSize,
+      risk: validRisk,
+      suggestedActor: validActor,
+      verificationNeeded: validVerification,
       nextAction: cleanWorkloadText(nextAction),
       planningNotes: cleanWorkloadText(planningNotes),
       lastReviewedAt: lastReviewedAt,
@@ -1067,6 +1072,11 @@ class AppState extends ChangeNotifier {
     DateTime? lastReviewedAt,
     bool notify = true,
   }) async {
+    final validReadiness = requireWorkloadReadiness(readiness);
+    final validSize = requireWorkloadSize(size);
+    final validRisk = requireWorkloadRisk(risk);
+    final validActor = requireWorkloadActor(suggestedActor);
+    final validVerification = requireWorkloadVerification(verificationNeeded);
     var stages = await db.getStagesForProject(projectId);
     if (stages.isEmpty) {
       await db.ensureDefaultStagesForProjects();
@@ -1092,11 +1102,11 @@ class AppState extends ChangeNotifier {
       dueAt: dueAt,
       source: source,
       blockedReason: blockedReason,
-      readiness: normalizeWorkloadReadiness(readiness),
-      size: normalizeWorkloadSize(size),
-      risk: normalizeWorkloadRisk(risk),
-      suggestedActor: normalizeWorkloadActor(suggestedActor),
-      verificationNeeded: normalizeWorkloadVerification(verificationNeeded),
+      readiness: validReadiness,
+      size: validSize,
+      risk: validRisk,
+      suggestedActor: validActor,
+      verificationNeeded: validVerification,
       nextAction: cleanWorkloadText(nextAction),
       planningNotes: cleanWorkloadText(planningNotes),
       lastReviewedAt: lastReviewedAt,
@@ -1132,6 +1142,11 @@ class AppState extends ChangeNotifier {
     String? planningNotes,
     DateTime? lastReviewedAt,
   }) async {
+    final validReadiness = requireWorkloadReadiness(readiness);
+    final validSize = requireWorkloadSize(size);
+    final validRisk = requireWorkloadRisk(risk);
+    final validActor = requireWorkloadActor(suggestedActor);
+    final validVerification = requireWorkloadVerification(verificationNeeded);
     final stageId = await _ensureGeneralTaskStage();
     await db.logEvent(
       area: 'ui',
@@ -1150,11 +1165,11 @@ class AppState extends ChangeNotifier {
       dueAt: dueAt,
       source: source,
       blockedReason: blockedReason,
-      readiness: normalizeWorkloadReadiness(readiness),
-      size: normalizeWorkloadSize(size),
-      risk: normalizeWorkloadRisk(risk),
-      suggestedActor: normalizeWorkloadActor(suggestedActor),
-      verificationNeeded: normalizeWorkloadVerification(verificationNeeded),
+      readiness: validReadiness,
+      size: validSize,
+      risk: validRisk,
+      suggestedActor: validActor,
+      verificationNeeded: validVerification,
       nextAction: cleanWorkloadText(nextAction),
       planningNotes: cleanWorkloadText(planningNotes),
       lastReviewedAt: lastReviewedAt,
@@ -1212,6 +1227,17 @@ class AppState extends ChangeNotifier {
     bool clearLastReviewedAt = false,
     bool notify = true,
   }) async {
+    final validReadiness = readiness == null
+        ? null
+        : requireWorkloadReadiness(readiness);
+    final validSize = size == null ? null : requireWorkloadSize(size);
+    final validRisk = risk == null ? null : requireWorkloadRisk(risk);
+    final validActor = suggestedActor == null
+        ? null
+        : requireWorkloadActor(suggestedActor);
+    final validVerification = verificationNeeded == null
+        ? null
+        : requireWorkloadVerification(verificationNeeded);
     await db.logEvent(
       area: 'ui',
       action: 'update_task_request',
@@ -1230,17 +1256,11 @@ class AppState extends ChangeNotifier {
       blockedReason: blockedReason,
       clearBlockedReason: clearBlockedReason,
       phoneQueue: phoneQueue,
-      readiness: readiness == null
-          ? null
-          : normalizeWorkloadReadiness(readiness),
-      size: size == null ? null : normalizeWorkloadSize(size),
-      risk: risk == null ? null : normalizeWorkloadRisk(risk),
-      suggestedActor: suggestedActor == null
-          ? null
-          : normalizeWorkloadActor(suggestedActor),
-      verificationNeeded: verificationNeeded == null
-          ? null
-          : normalizeWorkloadVerification(verificationNeeded),
+      readiness: validReadiness,
+      size: validSize,
+      risk: validRisk,
+      suggestedActor: validActor,
+      verificationNeeded: validVerification,
       nextAction: cleanWorkloadText(nextAction),
       clearNextAction: clearNextAction,
       planningNotes: cleanWorkloadText(planningNotes),
@@ -1328,58 +1348,99 @@ class AppState extends ChangeNotifier {
     bool clearLastReviewedAt = false,
   }) async {
     final refs = items.toList(growable: false);
-    for (final ref in refs) {
-      switch (ref.kind) {
-        case WorkloadCard.workItemKind:
-          await db.updateWorkItem(
-            id: ref.id,
-            readiness: readiness == null
-                ? null
-                : normalizeWorkloadReadiness(readiness),
-            size: size == null ? null : normalizeWorkloadSize(size),
-            risk: risk == null ? null : normalizeWorkloadRisk(risk),
-            suggestedActor: suggestedActor == null
-                ? null
-                : normalizeWorkloadActor(suggestedActor),
-            verificationNeeded: verificationNeeded == null
-                ? null
-                : normalizeWorkloadVerification(verificationNeeded),
-            nextAction: cleanWorkloadText(nextAction),
-            clearNextAction: clearNextAction,
-            blockedReason: cleanWorkloadText(blockerReason),
-            clearBlockedReason: clearBlockerReason,
-            planningNotes: cleanWorkloadText(planningNotes),
-            clearPlanningNotes: clearPlanningNotes,
-            lastReviewedAt: lastReviewedAt,
-            clearLastReviewedAt: clearLastReviewedAt,
+    final validatedReadiness = readiness == null
+        ? null
+        : requireWorkloadReadiness(readiness);
+    final validatedSize = size == null ? null : requireWorkloadSize(size);
+    final validatedRisk = risk == null ? null : requireWorkloadRisk(risk);
+    final validatedActor = suggestedActor == null
+        ? null
+        : requireWorkloadActor(suggestedActor);
+    final validatedVerification = verificationNeeded == null
+        ? null
+        : requireWorkloadVerification(verificationNeeded);
+    await db.transaction(() async {
+      final seenRefs = <String>{};
+      for (final ref in refs) {
+        final key = '${ref.kind}:${ref.id}';
+        if (!seenRefs.add(key)) {
+          throw WorkloadArgumentException(
+            field: 'items',
+            receivedValue: key,
+            allowedValues: const ['unique existing workload item references'],
           );
-          break;
-        case WorkloadCard.llmQueueKind:
-          await db.updateLlmTaskPlanning(
-            id: ref.id,
-            readiness: readiness == null
-                ? null
-                : normalizeWorkloadReadiness(readiness),
-            size: size == null ? null : normalizeWorkloadSize(size),
-            risk: risk == null ? null : normalizeWorkloadRisk(risk),
-            suggestedActor: suggestedActor == null
-                ? null
-                : normalizeWorkloadActor(suggestedActor),
-            verificationNeeded: verificationNeeded == null
-                ? null
-                : normalizeWorkloadVerification(verificationNeeded),
-            nextAction: cleanWorkloadText(nextAction),
-            clearNextAction: clearNextAction,
-            blockerReason: cleanWorkloadText(blockerReason),
-            clearBlockerReason: clearBlockerReason,
-            planningNotes: cleanWorkloadText(planningNotes),
-            clearPlanningNotes: clearPlanningNotes,
-            lastReviewedAt: lastReviewedAt,
-            clearLastReviewedAt: clearLastReviewedAt,
-          );
-          break;
+        }
+        switch (ref.kind) {
+          case WorkloadCard.workItemKind:
+            if (await db.getWorkItem(ref.id) == null) {
+              throw WorkloadArgumentException(
+                field: 'items',
+                receivedValue: key,
+                allowedValues: const ['existing workload item references'],
+              );
+            }
+            break;
+          case WorkloadCard.llmQueueKind:
+            if (await db.getLlmTask(ref.id) == null) {
+              throw WorkloadArgumentException(
+                field: 'items',
+                receivedValue: key,
+                allowedValues: const ['existing workload item references'],
+              );
+            }
+            break;
+          default:
+            throw WorkloadArgumentException(
+              field: 'items',
+              receivedValue: key,
+              allowedValues: const [
+                WorkloadCard.workItemKind,
+                WorkloadCard.llmQueueKind,
+              ],
+            );
+        }
       }
-    }
+      for (final ref in refs) {
+        switch (ref.kind) {
+          case WorkloadCard.workItemKind:
+            await db.updateWorkItem(
+              id: ref.id,
+              readiness: validatedReadiness,
+              size: validatedSize,
+              risk: validatedRisk,
+              suggestedActor: validatedActor,
+              verificationNeeded: validatedVerification,
+              nextAction: cleanWorkloadText(nextAction),
+              clearNextAction: clearNextAction,
+              blockedReason: cleanWorkloadText(blockerReason),
+              clearBlockedReason: clearBlockerReason,
+              planningNotes: cleanWorkloadText(planningNotes),
+              clearPlanningNotes: clearPlanningNotes,
+              lastReviewedAt: lastReviewedAt,
+              clearLastReviewedAt: clearLastReviewedAt,
+            );
+            break;
+          case WorkloadCard.llmQueueKind:
+            await db.updateLlmTaskPlanning(
+              id: ref.id,
+              readiness: validatedReadiness,
+              size: validatedSize,
+              risk: validatedRisk,
+              suggestedActor: validatedActor,
+              verificationNeeded: validatedVerification,
+              nextAction: cleanWorkloadText(nextAction),
+              clearNextAction: clearNextAction,
+              blockerReason: cleanWorkloadText(blockerReason),
+              clearBlockerReason: clearBlockerReason,
+              planningNotes: cleanWorkloadText(planningNotes),
+              clearPlanningNotes: clearPlanningNotes,
+              lastReviewedAt: lastReviewedAt,
+              clearLastReviewedAt: clearLastReviewedAt,
+            );
+            break;
+        }
+      }
+    });
     if (refs.isNotEmpty) {
       await db.logEvent(
         area: 'workload',
@@ -4906,6 +4967,11 @@ class AppState extends ChangeNotifier {
     String? planningNotes,
     DateTime? lastReviewedAt,
   }) async {
+    final validReadiness = requireWorkloadReadiness(readiness);
+    final validSize = requireWorkloadSize(size);
+    final validRisk = requireWorkloadRisk(risk);
+    final validActor = requireWorkloadActor(suggestedActor);
+    final validVerification = requireWorkloadVerification(verificationNeeded);
     final id = await db.enqueueLlmTask(
       projectId: projectId,
       workItemId: workItemId,
@@ -4914,11 +4980,11 @@ class AppState extends ChangeNotifier {
       contextJson: jsonEncode(context),
       priority: priority,
       createdBy: createdBy,
-      readiness: normalizeWorkloadReadiness(readiness),
-      size: normalizeWorkloadSize(size),
-      risk: normalizeWorkloadRisk(risk),
-      suggestedActor: normalizeWorkloadActor(suggestedActor),
-      verificationNeeded: normalizeWorkloadVerification(verificationNeeded),
+      readiness: validReadiness,
+      size: validSize,
+      risk: validRisk,
+      suggestedActor: validActor,
+      verificationNeeded: validVerification,
       nextAction: cleanWorkloadText(nextAction),
       blockerReason: cleanWorkloadText(blockerReason),
       planningNotes: cleanWorkloadText(planningNotes),

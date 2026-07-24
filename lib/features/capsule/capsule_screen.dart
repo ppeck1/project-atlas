@@ -632,10 +632,31 @@ class _RecommendationCard extends StatelessWidget {
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                 ),
               ),
-              _Pill('Owner', workloadLabel(recommendation.owner)),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              _Pill(
+                'Accountable',
+                workloadLabel(recommendation.accountableOwner),
+              ),
+              _Pill('Next actor', workloadLabel(recommendation.nextActor)),
+              _Pill('Lane', workloadLabel(recommendation.selectionLane)),
+              if (recommendation.wipCount > 0)
+                _Pill('WIP', '${recommendation.wipCount}'),
             ],
           ),
           const SizedBox(height: 10),
+          if (recommendation.subjectTitle != null) ...[
+            Text(
+              recommendation.subjectTitle!,
+              style: TextStyle(color: colors.inactive),
+            ),
+            const SizedBox(height: 4),
+          ],
           Text(
             recommendation.action,
             style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
@@ -643,6 +664,19 @@ class _RecommendationCard extends StatelessWidget {
           const SizedBox(height: 8),
           Text(recommendation.rationale),
           const SizedBox(height: 6),
+          Text(
+            'Gate: ${workloadLabel(recommendation.gateKind)} — '
+            '${recommendation.gateInstruction}',
+            style: TextStyle(color: colors.inactive),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            recommendation.proofRequired
+                ? 'Proof required: ${workloadLabel(recommendation.proofKind)}'
+                : 'Proof required: none',
+            style: TextStyle(color: colors.inactive),
+          ),
+          const SizedBox(height: 4),
           Text(
             'Moves forward when: ${recommendation.transition}',
             style: TextStyle(color: colors.inactive),

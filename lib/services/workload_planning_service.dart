@@ -61,6 +61,84 @@ String normalizeWorkloadVerification(
   String fallback = 'none',
 }) => _normalizeOption(value, workloadVerificationValues, fallback);
 
+class WorkloadArgumentException implements Exception {
+  final String field;
+  final Object? receivedValue;
+  final List<String> allowedValues;
+  final String code;
+
+  const WorkloadArgumentException({
+    required this.field,
+    required this.receivedValue,
+    required this.allowedValues,
+    this.code = 'invalid_argument',
+  });
+
+  Map<String, Object?> toJson() => {
+    'code': code,
+    'field': field,
+    'receivedValue': receivedValue,
+    'allowedValues': allowedValues,
+  };
+
+  @override
+  String toString() =>
+      '$code: $field must be one of ${allowedValues.join(', ')}';
+}
+
+String requireWorkloadOption(
+  Object? value, {
+  required String field,
+  required List<String> allowedValues,
+}) {
+  if (value is! String) {
+    throw WorkloadArgumentException(
+      field: field,
+      receivedValue: value,
+      allowedValues: allowedValues,
+    );
+  }
+  final normalized = value.trim().toLowerCase().replaceAll(' ', '_');
+  if (!allowedValues.contains(normalized)) {
+    throw WorkloadArgumentException(
+      field: field,
+      receivedValue: value,
+      allowedValues: allowedValues,
+    );
+  }
+  return normalized;
+}
+
+String requireWorkloadReadiness(Object? value) => requireWorkloadOption(
+  value,
+  field: 'readiness',
+  allowedValues: workloadReadinessValues,
+);
+
+String requireWorkloadSize(Object? value) => requireWorkloadOption(
+  value,
+  field: 'size',
+  allowedValues: workloadSizeValues,
+);
+
+String requireWorkloadRisk(Object? value) => requireWorkloadOption(
+  value,
+  field: 'risk',
+  allowedValues: workloadRiskValues,
+);
+
+String requireWorkloadActor(Object? value) => requireWorkloadOption(
+  value,
+  field: 'actor',
+  allowedValues: workloadActorValues,
+);
+
+String requireWorkloadVerification(Object? value) => requireWorkloadOption(
+  value,
+  field: 'verificationNeeded',
+  allowedValues: workloadVerificationValues,
+);
+
 String workloadLabel(String value) {
   final text = value.replaceAll('_', ' ');
   return text.isEmpty ? value : text[0].toUpperCase() + text.substring(1);
@@ -165,6 +243,79 @@ class WorkloadFilters {
   };
 }
 
+class _ValidatedPlanning {
+  final String readiness;
+  final String size;
+  final String risk;
+  final String actor;
+  final String verification;
+  final List<Map<String, Object?>> issues;
+
+  const _ValidatedPlanning({
+    required this.readiness,
+    required this.size,
+    required this.risk,
+    required this.actor,
+    required this.verification,
+    required this.issues,
+  });
+}
+
+_ValidatedPlanning _validatedPlanning({
+  required String? readiness,
+  required String? size,
+  required String? risk,
+  required String? actor,
+  required String? verification,
+}) {
+  final issues = <Map<String, Object?>>[];
+  String read(
+    String field,
+    String? value,
+    List<String> allowed,
+    String safeFallback,
+  ) {
+    final normalized = (value ?? '').trim().toLowerCase().replaceAll(' ', '_');
+    if (allowed.contains(normalized)) return normalized;
+    issues.add({
+      'code': 'invalid_planning_value',
+      'field': field,
+      'receivedValueType': value == null ? 'null' : 'string',
+      'allowedValues': allowed,
+    });
+    return safeFallback;
+  }
+
+  final parsedReadiness = read(
+    'readiness',
+    readiness,
+    workloadReadinessValues,
+    'review_needed',
+  );
+  final parsedSize = read('size', size, workloadSizeValues, 'large');
+  final parsedRisk = read('risk', risk, workloadRiskValues, 'external_facing');
+  final parsedActor = read(
+    'suggestedActor',
+    actor,
+    workloadActorValues,
+    'manual_review',
+  );
+  final parsedVerification = read(
+    'verificationNeeded',
+    verification,
+    workloadVerificationValues,
+    'manual_ui',
+  );
+  return _ValidatedPlanning(
+    readiness: issues.isEmpty ? parsedReadiness : 'review_needed',
+    size: parsedSize,
+    risk: parsedRisk,
+    actor: issues.isEmpty ? parsedActor : 'manual_review',
+    verification: issues.isEmpty ? parsedVerification : 'manual_ui',
+    issues: List.unmodifiable(issues),
+  );
+}
+
 class WorkloadItemRef {
   final String kind;
   final String id;
@@ -208,6 +359,7 @@ class WorkloadCard {
   final DateTime updatedAt;
   final String originKind;
   final bool showInMainWorkboard;
+  final List<Map<String, Object?>> planningValidationIssues;
 
   const WorkloadCard({
     required this.kind,
@@ -237,6 +389,7 @@ class WorkloadCard {
     required this.updatedAt,
     required this.originKind,
     required this.showInMainWorkboard,
+    this.planningValidationIssues = const [],
   });
 
   bool get isWorkItem => kind == workItemKind;
@@ -248,7 +401,10 @@ class WorkloadCard {
     blockerReason: blockerReason,
   );
   bool get isReviewNeeded => boardGroup == 'review_needed';
+  bool get hasInvalidPlanningData => planningValidationIssues.isNotEmpty;
   bool get isHighPriority => priority == 'high' || priority == 'urgent';
+  bool requiresRevalidation(DateTime now) =>
+      boardGroup == 'ready' && isStale(now);
 
   bool isStale(DateTime now) {
     final reviewedAt = lastReviewedAt;
@@ -310,6 +466,9 @@ class WorkloadCard {
       'staleReasons': staleReasons(resolvedNow),
       'originKind': originKind,
       'showInMainWorkboard': showInMainWorkboard,
+      'planningValidationIssues': planningValidationIssues,
+      'hasInvalidPlanningData': hasInvalidPlanningData,
+      'requiresRevalidation': requiresRevalidation(resolvedNow),
       'score': score(resolvedNow),
     };
   }
@@ -322,8 +481,10 @@ class WorkloadSnapshot {
   final List<WorkloadCard> suggestedNextItems;
   final List<WorkloadCard> planningCandidateItems;
   final List<WorkloadCard> reviewNeededItems;
+  final List<WorkloadCard> revalidationItems;
   final int suggestedNextTotal;
   final int reviewNeededTotal;
+  final int revalidationTotal;
   final Map<String, int> countsByGroup;
   final Map<String, int> tasksByActor;
   final Map<String, int> tasksByRisk;
@@ -338,8 +499,10 @@ class WorkloadSnapshot {
     required this.suggestedNextItems,
     required this.planningCandidateItems,
     required this.reviewNeededItems,
+    required this.revalidationItems,
     required this.suggestedNextTotal,
     required this.reviewNeededTotal,
+    required this.revalidationTotal,
     required this.countsByGroup,
     required this.tasksByActor,
     required this.tasksByRisk,
@@ -370,6 +533,7 @@ class WorkloadSnapshot {
       'blockedBoardGroup': blockedBoardGroupTasks,
       'blocksProgress': blocksProgressTasks,
       'reviewNeeded': reviewNeededTasks,
+      'revalidationNeeded': revalidationTotal,
       'stale': staleTasks,
       'workItems': workItems,
       'llmQueueItems': llmQueueItems,
@@ -393,6 +557,10 @@ class WorkloadSnapshot {
         .map((card) => card.toJson(now: generatedAt))
         .toList(growable: false),
     'reviewNeededTotal': reviewNeededTotal,
+    'revalidationItems': revalidationItems
+        .map((card) => card.toJson(now: generatedAt))
+        .toList(growable: false),
+    'revalidationTotal': revalidationTotal,
     'cards': cards
         .map((card) => card.toJson(now: generatedAt))
         .toList(growable: false),
@@ -421,7 +589,14 @@ class WorkloadPlanner {
       final project = stage == null ? null : projectsById[stage.projectId];
       if (stage == null || project == null) continue;
       final linkedTasks = tasksByWorkItemId[item.id] ?? const [];
-      final readiness = normalizeWorkloadReadiness(item.readiness);
+      final planning = _validatedPlanning(
+        readiness: item.readiness,
+        size: item.size,
+        risk: item.risk,
+        actor: item.suggestedActor,
+        verification: item.verificationNeeded,
+      );
+      final readiness = planning.readiness;
       final blockerReason = cleanWorkloadText(item.blockedReason);
       final status = item.status.trim().isEmpty ? 'next' : item.status.trim();
       final originKind = _originKindForWorkItem(item);
@@ -439,12 +614,10 @@ class WorkloadPlanner {
             status: status,
             blockerReason: blockerReason,
           ),
-          size: normalizeWorkloadSize(item.size),
-          risk: normalizeWorkloadRisk(item.risk),
-          suggestedActor: normalizeWorkloadActor(item.suggestedActor),
-          verificationNeeded: normalizeWorkloadVerification(
-            item.verificationNeeded,
-          ),
+          size: planning.size,
+          risk: planning.risk,
+          suggestedActor: planning.actor,
+          verificationNeeded: planning.verification,
           priority: item.priority.trim().isEmpty ? 'normal' : item.priority,
           status: status,
           dueAt: item.dueAt,
@@ -464,6 +637,7 @@ class WorkloadPlanner {
           updatedAt: item.updatedAt,
           originKind: originKind,
           showInMainWorkboard: _showInMainWorkboard(originKind),
+          planningValidationIssues: planning.issues,
         ),
       );
     }
@@ -471,7 +645,14 @@ class WorkloadPlanner {
     for (final task in llmTasks) {
       final project = projectsById[task.projectId];
       if (project == null) continue;
-      final readiness = normalizeWorkloadReadiness(task.readiness);
+      final planning = _validatedPlanning(
+        readiness: task.readiness,
+        size: task.size,
+        risk: task.risk,
+        actor: task.suggestedActor,
+        verification: task.verificationNeeded,
+      );
+      final readiness = planning.readiness;
       final blockerReason = cleanWorkloadText(task.blockerReason);
       final originKind = _originKindForLlmTask(task);
       cards.add(
@@ -489,12 +670,10 @@ class WorkloadPlanner {
             blockerReason: blockerReason,
             isQueueItem: true,
           ),
-          size: normalizeWorkloadSize(task.size),
-          risk: normalizeWorkloadRisk(task.risk),
-          suggestedActor: normalizeWorkloadActor(task.suggestedActor),
-          verificationNeeded: normalizeWorkloadVerification(
-            task.verificationNeeded,
-          ),
+          size: planning.size,
+          risk: planning.risk,
+          suggestedActor: planning.actor,
+          verificationNeeded: planning.verification,
           priority: task.priority.trim().isEmpty ? 'normal' : task.priority,
           status: task.status,
           dueAt: null,
@@ -510,6 +689,7 @@ class WorkloadPlanner {
           updatedAt: task.updatedAt,
           originKind: originKind,
           showInMainWorkboard: _showInMainWorkboard(originKind),
+          planningValidationIssues: planning.issues,
         ),
       );
     }
@@ -519,8 +699,6 @@ class WorkloadPlanner {
         a.boardGroup,
       ).compareTo(_groupRank(b.boardGroup));
       if (group != 0) return group;
-      final score = a.score(DateTime.now()).compareTo(b.score(DateTime.now()));
-      if (score != 0) return score;
       return b.updatedAt.compareTo(a.updatedAt);
     });
     return cards;
@@ -555,6 +733,7 @@ class WorkloadPlanner {
             .where(
               (card) => _isExecutionCandidate(
                 card,
+                now: generatedAt,
                 demoteImportedChecklist: demoteImportedChecklist,
               ),
             )
@@ -571,11 +750,17 @@ class WorkloadPlanner {
             if (score != 0) return score;
             return b.updatedAt.compareTo(a.updatedAt);
           });
-    final reviewNeeded =
+    final revalidation =
+        filtered
+            .where((card) => card.requiresRevalidation(generatedAt))
+            .toList(growable: false)
+          ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    final explicitReview =
         filtered
             .where((card) => card.boardGroup == 'review_needed')
             .toList(growable: false)
           ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    final reviewNeeded = <WorkloadCard>[...explicitReview, ...revalidation];
     return WorkloadSnapshot(
       generatedAt: generatedAt,
       filters: filters,
@@ -587,8 +772,10 @@ class WorkloadPlanner {
         planningCandidates.take(suggestionLimit),
       ),
       reviewNeededItems: List.unmodifiable(reviewNeeded.take(suggestionLimit)),
+      revalidationItems: List.unmodifiable(revalidation.take(suggestionLimit)),
       suggestedNextTotal: executionCandidates.length,
       reviewNeededTotal: reviewNeeded.length,
+      revalidationTotal: revalidation.length,
       countsByGroup: Map.unmodifiable(countsByGroup),
       tasksByActor: Map.unmodifiable(byActor),
       tasksByRisk: Map.unmodifiable(byRisk),
@@ -612,28 +799,52 @@ class WorkloadPlanner {
     DateTime? now,
   }) {
     final generatedAt = now ?? DateTime.now();
+    final readiness = filters.readiness == null
+        ? null
+        : requireWorkloadOption(
+            filters.readiness,
+            field: 'readiness',
+            allowedValues: workloadReadinessValues,
+          );
+    final actor = filters.actor == null
+        ? null
+        : requireWorkloadOption(
+            filters.actor,
+            field: 'actor',
+            allowedValues: workloadActorValues,
+          );
+    final risk = filters.risk == null
+        ? null
+        : requireWorkloadOption(
+            filters.risk,
+            field: 'risk',
+            allowedValues: workloadRiskValues,
+          );
+    final size = filters.size == null
+        ? null
+        : requireWorkloadOption(
+            filters.size,
+            field: 'size',
+            allowedValues: workloadSizeValues,
+          );
     return cards
         .where((card) {
           if (filters.projectId != null &&
               card.projectId != filters.projectId) {
             return false;
           }
-          if (filters.readiness != null) {
-            final readiness = normalizeWorkloadReadiness(filters.readiness);
+          if (readiness != null) {
             if (card.readiness != readiness && card.boardGroup != readiness) {
               return false;
             }
           }
-          if (filters.actor != null &&
-              card.suggestedActor != normalizeWorkloadActor(filters.actor)) {
+          if (actor != null && card.suggestedActor != actor) {
             return false;
           }
-          if (filters.risk != null &&
-              card.risk != normalizeWorkloadRisk(filters.risk)) {
+          if (risk != null && card.risk != risk) {
             return false;
           }
-          if (filters.size != null &&
-              card.size != normalizeWorkloadSize(filters.size)) {
+          if (size != null && card.size != size) {
             return false;
           }
           if (filters.blockedOnly && !card.isBlocked) return false;
@@ -720,15 +931,18 @@ class WorkloadPlanner {
         score -= 4;
       }
     }
-    if (card.isStale(generatedAt)) score -= 3;
+    if (card.isStale(generatedAt)) score += 40;
     return score;
   }
 
   static bool _isExecutionCandidate(
     WorkloadCard card, {
+    required DateTime now,
     bool demoteImportedChecklist = false,
   }) =>
       card.boardGroup == 'ready' &&
+      !card.hasInvalidPlanningData &&
+      !card.requiresRevalidation(now) &&
       (!demoteImportedChecklist || card.originKind != 'imported_checklist');
 
   static bool _isPlanningCandidate(WorkloadCard card) =>

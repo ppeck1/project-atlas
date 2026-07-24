@@ -41,6 +41,7 @@ class _WorkItemDetailSheetState extends State<_WorkItemDetailSheet> {
   bool _didLoad = false;
   bool _draftingEmail = false;
   bool _runningAnalysis = false;
+  bool _planningRepairRequired = false;
   Document? _selectedDocument;
 
   late TextEditingController _titleCtrl;
@@ -108,13 +109,30 @@ class _WorkItemDetailSheetState extends State<_WorkItemDetailSheet> {
           _planningNotesCtrl.text = item.planningNotes ?? '';
           _status = normalizeStatusValue(item.status);
           _priority = normalizePriorityValue(item.priority);
-          _readiness = normalizeWorkloadReadiness(item.readiness);
-          _size = normalizeWorkloadSize(item.size);
-          _risk = normalizeWorkloadRisk(item.risk);
-          _suggestedActor = normalizeWorkloadActor(item.suggestedActor);
-          _verificationNeeded = normalizeWorkloadVerification(
-            item.verificationNeeded,
-          );
+          _planningRepairRequired =
+              !_validPlanningValue(item.readiness, workloadReadinessValues) ||
+              !_validPlanningValue(item.size, workloadSizeValues) ||
+              !_validPlanningValue(item.risk, workloadRiskValues) ||
+              !_validPlanningValue(item.suggestedActor, workloadActorValues) ||
+              !_validPlanningValue(
+                item.verificationNeeded,
+                workloadVerificationValues,
+              );
+          _readiness = _planningRepairRequired
+              ? 'review_needed'
+              : normalizeWorkloadReadiness(item.readiness);
+          _size = _planningRepairRequired
+              ? 'large'
+              : normalizeWorkloadSize(item.size);
+          _risk = _planningRepairRequired
+              ? 'external_facing'
+              : normalizeWorkloadRisk(item.risk);
+          _suggestedActor = _planningRepairRequired
+              ? 'manual_review'
+              : normalizeWorkloadActor(item.suggestedActor);
+          _verificationNeeded = _planningRepairRequired
+              ? 'manual_ui'
+              : normalizeWorkloadVerification(item.verificationNeeded);
           _dueAt = item.dueAt;
           _phoneQueue = item.phoneQueue;
         }
@@ -560,6 +578,18 @@ class _WorkItemDetailSheetState extends State<_WorkItemDetailSheet> {
           ),
         ),
         const SizedBox(height: 12),
+        if (_planningRepairRequired) ...[
+          const ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.rule_folder_outlined),
+            title: Text('Planning metadata needs repair'),
+            subtitle: Text(
+              'Saving keeps this item in manual review until its planning '
+              'values are explicitly reviewed.',
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
         Row(
           children: [
             Expanded(
@@ -1157,6 +1187,11 @@ class _WorkItemDetailSheetState extends State<_WorkItemDetailSheet> {
       },
     );
   }
+}
+
+bool _validPlanningValue(String? value, List<String> allowedValues) {
+  final normalized = (value ?? '').trim().toLowerCase().replaceAll(' ', '_');
+  return allowedValues.contains(normalized);
 }
 
 class _OllamaDraftDialog extends StatelessWidget {
