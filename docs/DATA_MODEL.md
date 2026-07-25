@@ -1,6 +1,7 @@
 # Data model
 
 Project Atlas uses SQLite through Drift. The current schema version is `27`.
+<!-- atlas-current-schema: 27 -->
 
 ## Core records
 

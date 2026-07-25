@@ -1,6 +1,11 @@
 # Capsule Edit Truth v1 work order
 
-Status: Hardening and integration verification on 2026-07-20
+Status: Current-build acceptance verification on 2026-07-24
+
+The original implementation introduced schema 24. The canonical current
+runtime schema is recorded in [`DATA_MODEL.md`](DATA_MODEL.md), and the formal
+operator decision is tracked in
+[`CAPSULE_EDIT_TRUTH_V1_ACCEPTANCE.md`](CAPSULE_EDIT_TRUTH_V1_ACCEPTANCE.md).
 
 ## Authorization
 
@@ -26,7 +31,8 @@ change accepted project truth.
 - Show pending proposed changes and accepted revision history in Capsule.
 - Preserve direct project-metadata editing while recording Capsule-relevant
   accepted revisions through the shared state boundary.
-- Bump the local schema from 23 to 24 and prove a real v23-to-v24 migration.
+- Introduce the original schema-23-to-24 Capsule ledger boundary and prove its
+  migration semantics remain valid through the current runtime schema.
 
 ## Non-goals
 
@@ -69,7 +75,8 @@ change accepted project truth.
 - Empty, invalid, missing-project, duplicate-review, and migration paths are
   explicit and tested.
 - Existing proposal-first and human-acceptance boundaries remain unchanged.
-- Schema is exactly 24.
+- The original slice's schema boundary is 24; current-build acceptance reaches
+  the canonical runtime schema without weakening the Capsule ledger guards.
 
 ## Verification
 
@@ -79,7 +86,7 @@ dart format --output=none --set-exit-if-changed <touched Dart files>
 flutter analyze
 flutter test test\project_capsule_truth_service_test.dart
 flutter test test\project_capsule_service_test.dart test\capsule_screen_test.dart
-flutter test test\schema24_capsule_revision_migration_test.dart
+flutter test test\schema27_sanitized_migration_test.dart test\schema24_capsule_revision_migration_test.dart test\llm_task_queue_schema_integrity_test.dart --concurrency=1
 flutter test
 python -m unittest discover -s tools -p "test_*.py"
 ```
@@ -93,7 +100,8 @@ The original engineering implementation completed on its feature baseline.
 This follow-up hardening pass must be verified on current `main` before
 operator acceptance.
 
-- Drift generation completed with schema 24 outputs.
+- Drift generation completed with schema 24 outputs for the original slice;
+  current main is schema 27.
 - `flutter analyze` completed with no issues.
 - Focused Capsule, agent, migration, metadata-dialog, attribution, and
   Operations tests passed.
