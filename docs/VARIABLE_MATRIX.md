@@ -4,7 +4,7 @@ This matrix describes the configuration variables used by the current public
 Project Atlas source. It intentionally contains names, defaults, and handling
 rules only—never live values, credentials, or machine-specific paths.
 
-Last reviewed: 2026-07-21. This is a reconciliation reference: it records
+Last reviewed: 2026-07-24. This is a reconciliation reference: it records
 where each value is read, how precedence works, and whether it is portable
 between installs. It never records a live value.
 
@@ -16,13 +16,10 @@ between installs. It never records a live value.
 | `PROJECT_ATLAS_FLUTTER` | `launch.ps1` | PATH-discovered Flutter when unset | Optional Flutter executable override used by the development launcher. Path-sensitive and local-only. |
 | `PROJECT_ATLAS_DART` | `launch.ps1` | PATH Dart, then Dart bundled with resolved Flutter | Optional Dart executable override used by the development launcher. Path-sensitive and local-only. |
 | `ATLAS_MCP_SMOKE_DB` | `tools/seed_mcp_smoke_fixture_test.dart` and CI workflow | Unset outside CI | Process environment value naming the CI-owned smoke database. Never point it at a personal Atlas database. |
-| `ATLAS_SCHEMA21_SOURCE_DB` | `test/schema21_real_migration_test.dart` | Unset | Compile-time Dart define for an optional local schema-19 migration fixture. |
-| `ATLAS_SCHEMA21_EVIDENCE_PATH` | `test/schema21_real_migration_test.dart` | Unset | Compile-time Dart define for the optional local migration evidence output. |
 
 When unset, Atlas uses `project_atlas.sqlite` in the platform application
 support directory. The override is compile-time, not a normal runtime setting.
-The schema migration values are also Dart defines, not process environment
-variables; `ATLAS_MCP_SMOKE_DB` is the process environment exception.
+`ATLAS_MCP_SMOKE_DB` is the process environment exception.
 
 ## System-derived process inputs (not Atlas configuration)
 
@@ -59,17 +56,15 @@ server, and exactly one token-validation mechanism: JWKS or introspection.
 | Variable | Used by | Purpose | Commit value? |
 |---|---|---|---|
 | `ATLAS_MCP_SMOKE_DB` | `tools/seed_mcp_smoke_fixture_test.dart` | Identifies the CI-owned database initialized by the release executable | No |
-| `ATLAS_SCHEMA21_SOURCE_DB` | `test/schema21_real_migration_test.dart` | Optional schema 19 source database for a local migration-to-21 exercise | No |
-| `ATLAS_SCHEMA21_EVIDENCE_PATH` | `test/schema21_real_migration_test.dart` | Optional destination for local migration evidence | No |
 
 `tools/seed_portfolio_capture.py` takes an explicit `--db` argument instead of
 an environment variable. It refuses paths that do not contain
-`portfolio-capture`, requires an Atlas-initialized current schema (schema 26 at
-this review), and refuses to seed a database that already contains projects,
-work items, or documents. The fixture also seeds public-safe Project Sources
-rows for Operations screenshots. Treat the schema number as a verification
-target, not a configurable value: update this note whenever a capture is made
-against a newer migration.
+`portfolio-capture`, requires an Atlas-initialized database containing its
+required tables, and refuses to seed a database that already contains projects,
+work items, or documents. The seeder does not independently enforce SQLite
+`user_version`; the current runtime schema is documented in
+[`DATA_MODEL.md`](DATA_MODEL.md). The fixture also seeds public-safe Project
+Sources rows for Operations screenshots.
 
 ## In-application settings
 
