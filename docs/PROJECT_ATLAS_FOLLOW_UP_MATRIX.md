@@ -16,7 +16,9 @@ reproduction or design disposition before implementation.
 
 ## Immediate operating constraints
 
-- Do not record formal Capsule Edit Truth v1 acceptance until WP6 completes.
+- Do not record formal Capsule Edit Truth v1 acceptance until D-01 and D-03
+  are closed, exact-main and copied-database proof pass, and the manual UI
+  checklist is completed.
 
 ## Work packages and order
 
@@ -59,9 +61,10 @@ exact-main push run `30064872862` passed. PR #55 then merged R-14 as
 and exact-main push run `30096364363` passed. WP2 is closed and its attended
 single-worker constraint is retired. PR #57 merged A-12 through A-15 as
 `512e1f8`; hosted PR run `30126351050` and exact-main push run `30127230261`
-passed all jobs. WP5 is closed. WP6 implementation is active on
-`agent/wp6-truth-doc-migrations`. The ledger contains 29 Closed, 3 In progress,
-and 19 Open findings.
+passed all jobs. WP5 is closed. PR #59 merged the WP6 schema-documentation and
+migration proof as `14ba7b2`; hosted PR run `30137315260` and exact-main push
+run `30137758036` passed. D-01 and D-03 are closed. The ledger contains
+31 Closed, 1 In progress, and 19 Open findings.
 
 ## Finding ledger
 
@@ -112,16 +115,16 @@ and 19 Open findings.
 | SPA-20260721-U-04 | P2 | Needs verification | Open | WP9 | Capsule flagship presentation leads with identifiers/failure state. | Unassigned | TBD | Plain-language Act view and separate audit details with healthy primary fixture. |
 | SPA-20260721-U-05 | P2 | Needs verification | Open | WP9 | Operations and Library expose internal terminology/empty states. | Unassigned | TBD | Plain-language Sources & Health and useful Library initial selection/state. |
 | SPA-20260721-U-06 | P2 | Needs verification | Open | WP10 | The central productivity claim is unmeasured. | Unassigned | TBD | Local benchmark for resume, choice, delegation, acceptance, and rework. |
-| SPA-20260721-D-01 | P1 | Accepted | In progress | WP6 | Current-schema documentation can drift from the runtime schema. | Codex | PR #59 | Canonical marker and reader-facing prose are checked against `AppDb.schemaVersion` and fresh `PRAGMA user_version`; mismatch/missing/duplicate fixtures pass. Hosted and exact-main proof pending. |
-| SPA-20260721-D-02 | P1 | Accepted | In progress | WP6 | Capsule Edit Truth v1 lacks a recorded formal acceptance decision. | Owner + Codex | PR #59 + closure PR TBD | Pending decision scaffold records current technical and copied-database evidence without claiming acceptance. Exact merged baseline, isolated launch/manual checklist, and explicit owner decision remain required. |
-| SPA-20260721-D-03 | P1 | Accepted | In progress | WP6 | Real migration coverage is stale, inconsistent, and normally skipped. | Codex | PR #59 | Private skipped test replaced by a SHA-pinned, reviewable schema-v19 SQL fixture generated at historical commit `7c7d0eb`; v19/v23/v25/v26 preservation, Capsule/queue guards, and hostile rollback suites pass. Hosted and exact-main proof pending. |
+| SPA-20260721-D-01 | P1 | Accepted | Closed | WP6 | Current-schema documentation can drift from the runtime schema. | Codex | PR #59/#60 | Canonical marker and reader-facing prose are checked against `AppDb.schemaVersion` and fresh `PRAGMA user_version`; mismatch/missing/duplicate fixtures pass. Merged as `14ba7b2`; hosted PR run `30137315260`, local exact-main 5/5 drift proof, and exact-main push run `30137758036` passed. |
+| SPA-20260721-D-02 | P1 | Accepted | In progress | WP6 | Capsule Edit Truth v1 lacks a recorded formal acceptance decision. | Owner + Codex | PR #59/#60 + decision closure PR TBD | Exact merged baseline, automated acceptance suites, isolated copied-database launch, post-launch integrity checks, and 75/75 full-ledger audits passed. Manual UI checklist and explicit owner decision remain required. |
+| SPA-20260721-D-03 | P1 | Accepted | Closed | WP6 | Real migration coverage is stale, inconsistent, and normally skipped. | Codex | PR #59/#60 | Private skipped test replaced by a SHA-pinned, reviewable schema-v19 SQL fixture generated at historical commit `7c7d0eb`; v19/v23/v25/v26 preservation, Capsule/queue guards, and hostile rollback suites pass. Merged as `14ba7b2`; hosted PR run `30137315260`, local exact-main 16/16 migration proof, and exact-main push run `30137758036` passed. |
 | SPA-20260721-D-04 | P2 | Needs verification | Open | WP11 | CI is broad but incompletely pinned and self-auditing. | Unassigned | TBD | Pinned toolchain/deps, format/generation diff, privacy/freshness, artifact scans. |
 | SPA-20260721-D-05 | P2 | Needs verification | Open | WP11 | Large architectural concentrations remain regression risks. | Unassigned | TBD | Extract-as-you-touch work tied to functional changes and typed diagnostics. |
 | SPA-20260721-D-06 | P3 | Needs verification | Open | WP11 | Public metadata, captures, reported version, and database opener have stale residue. | Unassigned | TBD | Metadata/version/capture manifest and truthful database opener naming. |
 
 ## Progress evidence
 
-### WP6 implementation candidate — 2026-07-24
+### WP6 implementation and technical acceptance evidence — 2026-07-24
 
 - The canonical current-schema marker and reader-facing statement agree with
   runtime schema 27 and fresh-database `user_version`; missing, duplicate, and
@@ -129,13 +132,17 @@ and 19 Open findings.
 - The private, normally skipped schema-19 migration test and its stale
   variables are removed. A public-data-only SQL fixture generated by the actual
   schema-19 application at `7c7d0eb` is reviewable and SHA-pinned.
-- The v19/v23/v25/v26 migration and integrity matrix passed 16/16. Static
-  analysis passed, the Python policy suite passed 30/30, and the full serial
+- PR #59 merged as `14ba7b2`. Hosted PR run `30137315260` and exact-main push
+  run `30137758036` passed all jobs. Local exact-main drift and migration proof
+  passed 21/21, static analysis passed, the Python policy suite passed 30/30,
+  and the exact merged tree is identical to the branch tree whose full serial
   Flutter suite passed 652/652.
 - Capsule Edit Truth v1 has a Pending acceptance record with immutable
-  pre-review copy evidence. D-02 cannot close until the implementation merges,
-  exact-main proof passes, an isolated copied-database launch/manual checklist
-  is completed, and the owner records an explicit decision.
+  pre-review copy evidence. The isolated exact-main review build launched
+  successfully; post-launch schema, counts, quick/FK checks, checkpoints, and
+  75/75 full-ledger audits passed without changing the retained safety copy.
+  D-02 cannot close until the manual UI checklist is completed and the owner
+  records an explicit decision.
 
 ### WP2 R-14 closure — 2026-07-24
 
