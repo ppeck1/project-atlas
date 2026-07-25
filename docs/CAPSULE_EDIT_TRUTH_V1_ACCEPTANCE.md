@@ -16,12 +16,12 @@ follow-ups have been resolved or explicitly dispositioned.
 
 | Field | Recorded value |
 |---|---|
-| Git commit | `104acba2b12d15fda858501c94563384a4095939` (`104acba`) |
+| Git commit | `14ba7b2c3cda9bf0be8b79074ed9506b6e6c8171` (`14ba7b2`, PR #59) |
 | Application version | `1.4.2+3` |
 | Runtime database schema | `27` |
 | Build type | Windows x64 release |
-| Build artifact SHA-256 | Executable: `65671062af7d6dd2e3fb03a4f7ba0556e6f5b0a41f97929f30490c46793a4979`; `data/app.so`: `119948f72a5a73c81943cb3fe15bf8fa46b2a138e6230077a1c1e18b16e57a53` |
-| Review environment | Windows per-user deployment; copied database kept outside the install root |
+| Build artifact SHA-256 | Executable: `65671062af7d6dd2e3fb03a4f7ba0556e6f5b0a41f97929f30490c46793a4979`; normal `data/app.so`: `57f60f7a717881c23ac06ac3a4dabc42d88886875fb148c7e383436a27347c2d`; isolated-review `data/app.so`: `65ffb8b96dfbe4dbf7dbd0431dca646f7c868bb2131d8a1b288bc2e6618e4a65` |
+| Review environment | Windows per-user deployment plus a separate exact-main build compiled for the disposable copied database |
 | Review started at | `2026-07-24` |
 | Review completed at | Pending |
 | Reviewer/operator | Codex technical verification; owner decision Pending |
@@ -50,23 +50,23 @@ Select exactly one final state after completing this record:
 ## Technical acceptance checklist
 
 `Evidence available` means the repository contains an automated regression or
-implementation record. The acceptance-run result remains Pending until it is
-rerun and recorded against the baseline above.
+implementation record. Automated results below were rerun against the baseline
+above; UI observations and the formal operator decision remain Pending.
 
 | Acceptance criterion | Repository evidence | Current-baseline result | Evidence/output |
 |---|---|---|---|
-| Authored Capsule fields can be edited, reviewed as a field diff, and explicitly saved. | `test/capsule_screen_test.dart` — `reviews and saves accepted truth with immutable history` | Pending | Pending |
-| Opening, editing, reviewing, and cancelling do not mutate accepted truth before save. | `docs/CAPSULE_EDIT_TRUTH_V1_WORK_ORDER.md` acceptance criteria; Capsule screen regression fixture | Pending | Pending |
-| An accepted edit atomically updates current truth and appends one attributed immutable revision. | `test/project_capsule_truth_service_test.dart` — `accepted edit updates current truth and appends one revision` | Pending | Pending |
-| No-op saves do not create revisions. | `test/project_capsule_truth_service_test.dart` — `no-op accepted saves do not create revisions` | Pending | Pending |
-| Invalid, unknown, and mixed authored patches fail closed without partial mutation. | `test/project_capsule_truth_service_test.dart` — invalid-value and atomic patch rejection tests | Pending | Pending |
-| Stale edits cannot overwrite newer accepted truth, and typed UI input is preserved. | `test/project_capsule_truth_service_test.dart` and `test/capsule_screen_test.dart` stale-edit regressions | Pending | Pending |
-| Accepted revision history is bounded, ordered, attributable, and distinguishes recorded head from unrecorded current truth. | Capsule truth-service history tests and Capsule screen history tests | Pending | Pending |
-| Revision rows resist ordinary update/delete and reads reject content, parent, numbering, or diff corruption. | `test/project_capsule_truth_service_test.dart` ledger integrity regressions | Pending | Pending |
-| Accepted writes advance the durable ledger checkpoint atomically. | `test/project_capsule_truth_service_test.dart` — `accepted writes atomically advance the durable checkpoint` | Pending | Pending |
-| Agent-originated changes remain proposals until human review; approve/reject/replay behavior preserves the acceptance boundary. | `test/atlas_proposal_integrity_test.dart` and proposal acceptance integrity contract | Pending | Pending |
-| Existing project metadata edits remain compatible with Capsule revision history and roll back on stale truth. | `test/project_capsule_truth_service_test.dart` AppState metadata boundary regressions | Pending | Pending |
-| Migration to schema 27 preserves projects and Capsule ledgers, creates valid checkpoints, and fails closed on corrupt ledgers. | Pinned historical v19 fixture in `test/schema27_sanitized_migration_test.dart`; v23/v26 Capsule cases in `test/schema24_capsule_revision_migration_test.dart`; v25 queue cases in `test/llm_task_queue_schema_integrity_test.dart` | Pending | Pending |
+| Authored Capsule fields can be edited, reviewed as a field diff, and explicitly saved. | `test/capsule_screen_test.dart` — `reviews and saves accepted truth with immutable history` | Automated pass; manual Pending | Exact-main Capsule projection/UI suite passed 25/25. |
+| Opening, editing, reviewing, and cancelling do not mutate accepted truth before save. | `docs/CAPSULE_EDIT_TRUTH_V1_WORK_ORDER.md` acceptance criteria; Capsule screen regression fixture | Automated pass; manual Pending | Exact-main Capsule projection/UI suite passed 25/25. |
+| An accepted edit atomically updates current truth and appends one attributed immutable revision. | `test/project_capsule_truth_service_test.dart` — `accepted edit updates current truth and appends one revision` | Pass | Exact-main truth-service suite passed 32/32. |
+| No-op saves do not create revisions. | `test/project_capsule_truth_service_test.dart` — `no-op accepted saves do not create revisions` | Pass | Exact-main truth-service suite passed 32/32. |
+| Invalid, unknown, and mixed authored patches fail closed without partial mutation. | `test/project_capsule_truth_service_test.dart` — invalid-value and atomic patch rejection tests | Pass | Exact-main truth-service suite passed 32/32. |
+| Stale edits cannot overwrite newer accepted truth, and typed UI input is preserved. | `test/project_capsule_truth_service_test.dart` and `test/capsule_screen_test.dart` stale-edit regressions | Automated pass; manual Pending | Exact-main truth-service and Capsule UI suites passed. |
+| Accepted revision history is bounded, ordered, attributable, and distinguishes recorded head from unrecorded current truth. | Capsule truth-service history tests and Capsule screen history tests | Automated pass; manual Pending | Exact-main truth-service and Capsule UI suites passed. |
+| Revision rows resist ordinary update/delete and reads reject content, parent, numbering, or diff corruption. | `test/project_capsule_truth_service_test.dart` ledger integrity regressions | Pass | Exact-main truth-service suite passed 32/32. |
+| Accepted writes advance the durable ledger checkpoint atomically. | `test/project_capsule_truth_service_test.dart` — `accepted writes atomically advance the durable checkpoint` | Pass | Exact-main truth-service suite passed 32/32. |
+| Agent-originated changes remain proposals until human review; approve/reject/replay behavior preserves the acceptance boundary. | `test/atlas_proposal_integrity_test.dart` and proposal acceptance integrity contract | Automated pass; manual Pending | Exact-main proposal-integrity suite passed 34/34. |
+| Existing project metadata edits remain compatible with Capsule revision history and roll back on stale truth. | `test/project_capsule_truth_service_test.dart` AppState metadata boundary regressions | Pass | Exact-main truth-service suite passed 32/32. |
+| Migration to schema 27 preserves projects and Capsule ledgers, creates valid checkpoints, and fails closed on corrupt ledgers. | Pinned historical v19 fixture in `test/schema27_sanitized_migration_test.dart`; v23/v26 Capsule cases in `test/schema24_capsule_revision_migration_test.dart`; v25 queue cases in `test/llm_task_queue_schema_integrity_test.dart` | Pass | Exact-main migration matrix passed 16/16; exact-main push run `30137758036` passed. |
 
 ## Copied-database review
 
@@ -92,17 +92,17 @@ file.
 
 | Check | Before launch | After launch/migration | Evidence/output |
 |---|---|---|---|
-| `PRAGMA user_version;` | `27` | Expected: `27` | Read-only SQLite inspection |
-| `PRAGMA quick_check;` | `ok` | Expected: `ok` | Read-only SQLite inspection |
-| `PRAGMA foreign_key_check;` | No rows | Expected: no rows | Read-only SQLite inspection |
-| Project count | `75` | Pending; must match | Exact `COUNT(*)` |
-| Work-item count | `111` | Pending; must match | Exact `COUNT(*)` |
-| Capsule revision count | `75` | Pending | Exact `COUNT(*)` |
-| Projects with a Capsule baseline/head | `75`; zero projects missing a revision | Pending; expected all eligible projects | Distinct-project and anti-join checks |
-| Ledger checkpoint count | `75`; zero projects missing a checkpoint | Pending | Distinct-project and anti-join checks |
-| Checkpoint consistency | Zero count/head mismatches; zero dirty checkpoints | Pending | Correlated count/head and dirty-state checks |
-| Full Capsule ledger audit | Pending | Expected: no integrity errors | Pending |
-| Unexpected migration warning/error | Pending | Expected: none | Pending |
+| `PRAGMA user_version;` | `27` | `27` | Read-only SQLite inspection after isolated launch |
+| `PRAGMA quick_check;` | `ok` | `ok` | Read-only SQLite inspection after isolated launch |
+| `PRAGMA foreign_key_check;` | No rows | No rows | Read-only SQLite inspection after isolated launch |
+| Project count | `75` | `75` | Exact `COUNT(*)` |
+| Work-item count | `111` | `111` | Exact `COUNT(*)` |
+| Capsule revision count | `75` | `75` | Exact `COUNT(*)` |
+| Projects with a Capsule baseline/head | `75`; zero projects missing a revision | `75`; zero projects missing a revision | Distinct-project and anti-join checks |
+| Ledger checkpoint count | `75`; zero projects missing a checkpoint | `75`; zero projects missing a checkpoint | Distinct-project and anti-join checks |
+| Checkpoint consistency | Zero count/head mismatches; zero dirty checkpoints | Zero count/head mismatches; zero dirty checkpoints | Correlated count/head and dirty-state checks |
+| Full Capsule ledger audit | Pending | 75/75 projects and 75/75 revisions passed; zero errors | `ProjectCapsuleTruthService.auditLedger` against the disposable copy |
+| Unexpected migration warning/error | Pending | None observed during automated launch; manual UI review Pending | Responding isolated process plus post-launch integrity inspection |
 
 Record and explain every count change. A failed integrity check, lost project or
 work item, missing eligible baseline, or ledger-audit error blocks acceptance.
@@ -148,25 +148,25 @@ explained.
 
 | Verification | Exact command | Result | Counts/artifact | Executed at/by |
 |---|---|---|---|---|
-| Drift generation | `dart run build_runner build` | Pending | Pending | Pending |
-| Formatting | `dart format --output=none --set-exit-if-changed <touched Dart files>` | Pending | Pending | Pending |
-| Static analysis | `flutter analyze` | Pending | Pending | Pending |
-| Capsule truth service | `flutter test test\project_capsule_truth_service_test.dart` | Pending | Pending | Pending |
-| Capsule projection and UI | `flutter test test\project_capsule_service_test.dart test\capsule_screen_test.dart` | Pending | Pending | Pending |
-| Current migration coverage | `flutter test test\schema27_sanitized_migration_test.dart test\schema24_capsule_revision_migration_test.dart test\llm_task_queue_schema_integrity_test.dart --concurrency=1` | Pending | Pending | Pending |
-| Proposal acceptance integrity | `flutter test test\atlas_proposal_integrity_test.dart` | Pending | Pending | Pending |
-| Full Flutter suite | `flutter test` | Pending | Pending | Pending |
-| Python policy/maintenance suite | `python -m unittest discover -s tools -p "test_*.py"` | Pending | Pending | Pending |
-| Windows release build | `flutter build windows --release` | Pending | Pending | Pending |
-| Isolated copied-database launch | Record the exact launch command used | Pending | Pending | Pending |
-| Post-run working-tree check | `git status --short` | Pending | Expected: clean | Pending |
+| Drift generation | `dart run build_runner build --delete-conflicting-outputs` | Pass | Generation completed; exact-main run `30137758036` | 2026-07-24 / hosted CI |
+| Formatting | `dart format --output=none --set-exit-if-changed test\schema_documentation_drift_test.dart test\schema27_sanitized_migration_test.dart` | Pass | 2 files checked; 0 changed | 2026-07-24 / Codex |
+| Static analysis | `flutter analyze` | Pass | No issues | 2026-07-24 / Codex and exact-main CI |
+| Capsule truth service | `flutter test test\project_capsule_truth_service_test.dart --concurrency=1` | Pass | 32/32; 0 skipped | 2026-07-24 / Codex |
+| Capsule projection and UI | `flutter test test\project_capsule_service_test.dart test\capsule_screen_test.dart --concurrency=1` | Pass | 25/25; 0 skipped | 2026-07-24 / Codex |
+| Current migration coverage | `flutter test test\schema27_sanitized_migration_test.dart test\schema24_capsule_revision_migration_test.dart test\llm_task_queue_schema_integrity_test.dart --concurrency=1` | Pass | 16/16; 0 skipped | 2026-07-24 / Codex |
+| Proposal acceptance integrity | `flutter test test\atlas_proposal_integrity_test.dart --concurrency=1` | Pass | 34/34; 0 skipped | 2026-07-24 / Codex |
+| Full Flutter suite | `flutter test --concurrency=1` | Pass | 652/652 on the identical PR tree; exact-main run `30137758036` passed | 2026-07-24 / Codex and hosted CI |
+| Python policy/maintenance suite | `python -m unittest discover -s tools -p "test_*.py"` | Pass | 30/30 | 2026-07-24 / Codex and exact-main CI |
+| Windows release build | `flutter build windows --release` | Pass | Exact-main Windows x64 release built; launcher manifest matched 16/16 files | 2026-07-24 / Codex and exact-main CI |
+| Isolated copied-database launch | Exact-main release compiled with `ATLAS_DATABASE_PATH=<disposable-copy>` and launched from a separate review directory | Pass; manual Pending | Responding PID recorded locally; post-launch counts and integrity checks passed | 2026-07-24 / Codex |
+| Post-run working-tree check | `git status --short` | Pass before evidence update | Clean after temporary audit harness removal | 2026-07-24 / Codex |
 
 ## Follow-ups and blockers
 
 | ID | Description | Blocking for final decision? | Owner | Status/evidence |
 |---|---|---:|---|---|
-| `SPA-20260721-D-01` | Current-schema documentation and runtime must agree and pass the drift check. | Yes | Pending | Open |
-| `SPA-20260721-D-03` | Deterministic/current migration proof must demonstrate schema-27 preservation and integrity guards. | Yes | Pending | Open |
+| `SPA-20260721-D-01` | Current-schema documentation and runtime must agree and pass the drift check. | Yes | Codex | Closed by PR #59 and exact-main run `30137758036`. |
+| `SPA-20260721-D-03` | Deterministic/current migration proof must demonstrate schema-27 preservation and integrity guards. | Yes | Codex | Closed by PR #59 and exact-main run `30137758036`. |
 | Pending | Record any issue discovered during automated, copied-database, or manual review. | Pending | Pending | Pending |
 
 For **Accepted with follow-ups**, each non-blocking follow-up must have a stable
