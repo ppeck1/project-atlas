@@ -56,7 +56,7 @@ above; UI observations and the formal operator decision remain Pending.
 | Acceptance criterion | Repository evidence | Current-baseline result | Evidence/output |
 |---|---|---|---|
 | Authored Capsule fields can be edited, reviewed as a field diff, and explicitly saved. | `test/capsule_screen_test.dart` — `reviews and saves accepted truth with immutable history` | Automated pass; manual Pending | Exact-main Capsule projection/UI suite passed 25/25. |
-| Opening, editing, reviewing, and cancelling do not mutate accepted truth before save. | `docs/CAPSULE_EDIT_TRUTH_V1_WORK_ORDER.md` acceptance criteria; Capsule screen regression fixture | Automated pass; manual Pending | Exact-main Capsule projection/UI suite passed 25/25. |
+| Opening, editing, reviewing, and cancelling do not mutate accepted truth before save. | `docs/CAPSULE_EDIT_TRUTH_V1_WORK_ORDER.md` acceptance criteria; Capsule screen regression fixture | Partial automated pass; manual Pending | Exact-main Capsule projection/UI suite passed 25/25; cancellation remains a manual observation. |
 | An accepted edit atomically updates current truth and appends one attributed immutable revision. | `test/project_capsule_truth_service_test.dart` — `accepted edit updates current truth and appends one revision` | Pass | Exact-main truth-service suite passed 32/32. |
 | No-op saves do not create revisions. | `test/project_capsule_truth_service_test.dart` — `no-op accepted saves do not create revisions` | Pass | Exact-main truth-service suite passed 32/32. |
 | Invalid, unknown, and mixed authored patches fail closed without partial mutation. | `test/project_capsule_truth_service_test.dart` — invalid-value and atomic patch rejection tests | Pass | Exact-main truth-service suite passed 32/32. |
