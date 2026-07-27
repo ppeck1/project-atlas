@@ -694,6 +694,7 @@ class AtlasAgentService {
     return const ProjectIdentityResolver().resolveCapsuleStatus(
       projectId: projectId,
       localPath: registry?.localPath,
+      sourceRevision: registry?.updatedAt.toIso8601String(),
     );
   }
 

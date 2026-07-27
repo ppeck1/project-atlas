@@ -74,9 +74,9 @@ class _ProjectGovernancePanelState extends State<_ProjectGovernancePanel> {
     super.didChangeDependencies();
     if (_stagesProjectId != widget.project.id) {
       _stagesProjectId = widget.project.id;
-      _stages = AppStateScope.of(context).watchStagesForProject(
-        widget.project.id,
-      );
+      _stages = AppStateScope.of(
+        context,
+      ).watchStagesForProject(widget.project.id);
     }
   }
 
@@ -85,9 +85,9 @@ class _ProjectGovernancePanelState extends State<_ProjectGovernancePanel> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.project.id != widget.project.id) {
       _stagesProjectId = widget.project.id;
-      _stages = AppStateScope.of(context).watchStagesForProject(
-        widget.project.id,
-      );
+      _stages = AppStateScope.of(
+        context,
+      ).watchStagesForProject(widget.project.id);
     }
   }
 
@@ -149,9 +149,9 @@ class _StageWorkSectionState extends State<_StageWorkSection> {
     super.didChangeDependencies();
     if (_workItemsStageId != widget.stage.id) {
       _workItemsStageId = widget.stage.id;
-      _workItems = AppStateScope.of(context).watchWorkItemsForStage(
-        widget.stage.id,
-      );
+      _workItems = AppStateScope.of(
+        context,
+      ).watchWorkItemsForStage(widget.stage.id);
     }
   }
 
@@ -160,9 +160,9 @@ class _StageWorkSectionState extends State<_StageWorkSection> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.stage.id != widget.stage.id) {
       _workItemsStageId = widget.stage.id;
-      _workItems = AppStateScope.of(context).watchWorkItemsForStage(
-        widget.stage.id,
-      );
+      _workItems = AppStateScope.of(
+        context,
+      ).watchWorkItemsForStage(widget.stage.id);
     }
   }
 

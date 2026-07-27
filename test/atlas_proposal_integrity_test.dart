@@ -326,7 +326,7 @@ void main() {
       await state.setProjectTags('atlas', [tagId]);
       final adapter = AtlasMcpAdapter(service);
 
-      final result = await adapter.callTool('propose_manifest_update', {
+      final forged = await adapter.callTool('propose_manifest_update', {
         'projectId': 'atlas',
         'fields': {
           'title': 'Proposed title',
@@ -336,6 +336,15 @@ void main() {
           'schema': 'forged',
           'truthRevisionId': 'forged',
           'projectTagSetHash': 'forged',
+        },
+      });
+      expect(forged.isError, isTrue);
+
+      final result = await adapter.callTool('propose_manifest_update', {
+        'projectId': 'atlas',
+        'fields': {
+          'title': 'Proposed title',
+          'tags': ['beta'],
         },
       });
       final proposal = result.data! as Map;
@@ -1270,11 +1279,18 @@ void main() {
       final workItemId = await state.addWorkItemToProject('atlas', 'Original');
       final adapter = AtlasMcpAdapter(service);
 
-      final result = await adapter.callTool('propose_task_update', {
+      final forged = await adapter.callTool('propose_task_update', {
         'projectId': 'atlas',
         'workItemId': workItemId,
         'title': 'Proposed',
         'baseTaskSnapshot': {'taskHash': 'forged'},
+      });
+      expect(forged.isError, isTrue);
+
+      final result = await adapter.callTool('propose_task_update', {
+        'projectId': 'atlas',
+        'workItemId': workItemId,
+        'title': 'Proposed',
       });
       final proposal = result.data! as Map;
       final base = (proposal['payload'] as Map)['baseTaskSnapshot'] as Map;
@@ -1356,7 +1372,12 @@ void main() {
         });
         expect(result.isError, isTrue, reason: '$value');
         expect(result.data, isA<Map>(), reason: '$value');
-        expect((result.data! as Map)['error'], contains('tagNames'));
+        final error = result.data! as Map;
+        if (error['error'] == 'invalid_arguments') {
+          expect(jsonEncode(error['diagnostics']), contains('tagNames'));
+        } else {
+          expect('${error['error']}', contains('tagNames'));
+        }
       }
 
       final listed = await adapter.callTool('list_agent_proposals');

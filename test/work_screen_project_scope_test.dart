@@ -41,4 +41,29 @@ void main() {
     );
     expect(projectDropdown.onChanged, isNull);
   });
+
+  testWidgets('compact workboard uses a stable tabbed board', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(700, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final db = AppDb.withExecutor(NativeDatabase.memory());
+    final state = AppState(db, enableBackgroundSummaryRefresh: false);
+    addTearDown(() async {
+      state.dispose();
+      await db.close();
+    });
+    await db.createProject('atlas', 'Project Atlas', DateTime(2026));
+
+    await tester.pumpWidget(
+      AppStateScope(
+        state: state,
+        child: const MaterialApp(home: WorkScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('workboard-compact-board')), findsOneWidget);
+    expect(find.byKey(const Key('workboard-wide-board')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

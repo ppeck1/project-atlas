@@ -30,8 +30,9 @@ class _ProjectRuntimeSectionState extends State<ProjectRuntimeSection> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _watchRuntimeProfile ??=
-        AppStateScope.of(context).watchProjectRuntimeProfile(widget.projectId);
+    _watchRuntimeProfile ??= AppStateScope.of(
+      context,
+    ).watchProjectRuntimeProfile(widget.projectId);
   }
 
   @override
@@ -290,8 +291,9 @@ class _RuntimeRunHistoryState extends State<_RuntimeRunHistory> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _watchRuntimeRuns ??= AppStateScope.of(context)
-        .watchProjectRuntimeRuns(widget.projectId, limit: 8);
+    _watchRuntimeRuns ??= AppStateScope.of(
+      context,
+    ).watchProjectRuntimeRuns(widget.projectId, limit: 8);
   }
 
   @override

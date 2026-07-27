@@ -243,5 +243,81 @@ void main() {
         await root.delete(recursive: true);
       }
     });
+
+    test(
+      'caches by source revision and refreshes for a newer revision',
+      () async {
+        final root = await Directory.systemTemp.createTemp(
+          'project_identity_resolver_cache_test_',
+        );
+        try {
+          final projectDir = Directory(p.join(root.path, '.project'))
+            ..createSync(recursive: true);
+          final manifest = File(
+            p.join(projectDir.path, 'project_manifest.json'),
+          );
+          manifest.writeAsStringSync(jsonEncode({'project_id': 'first'}));
+
+          final first = await resolver.resolveCapsuleStatus(
+            projectId: 'cache-project',
+            localPath: root.path,
+            sourceRevision: 'revision-1',
+          );
+          manifest.writeAsStringSync(jsonEncode({'project_id': 'second'}));
+          final cached = await resolver.resolveCapsuleStatus(
+            projectId: 'cache-project',
+            localPath: root.path,
+            sourceRevision: 'revision-1',
+          );
+          final refreshed = await resolver.resolveCapsuleStatus(
+            projectId: 'cache-project',
+            localPath: root.path,
+            sourceRevision: 'revision-2',
+          );
+
+          expect(first.projectManifest?['project_id'], 'first');
+          expect(cached.projectManifest?['project_id'], 'first');
+          expect(refreshed.projectManifest?['project_id'], 'second');
+        } finally {
+          await root.delete(recursive: true);
+        }
+      },
+    );
+
+    test('rejects oversized metadata before decoding', () async {
+      final root = await Directory.systemTemp.createTemp(
+        'project_identity_resolver_size_test_',
+      );
+      try {
+        final projectDir = Directory(p.join(root.path, '.project'))
+          ..createSync(recursive: true);
+        File(
+          p.join(projectDir.path, 'project_manifest.json'),
+        ).writeAsStringSync(
+          'x' * (ProjectIdentityResolver.maxMetadataBytes + 1),
+        );
+
+        final capsule = await resolver.resolveCapsuleStatus(
+          projectId: 'oversized-project',
+          localPath: root.path,
+        );
+
+        expect(capsule.projectManifest, isNull);
+        expect(capsule.errors.join('\n'), contains('byte limit'));
+      } finally {
+        await root.delete(recursive: true);
+      }
+    });
+
+    test('times out and cancels a capsule inspection', () async {
+      final capsule = await resolver.resolveCapsuleStatus(
+        projectId: 'timeout-project',
+        localPath: Directory.systemTemp.path,
+        timeout: Duration.zero,
+      );
+
+      expect(capsule.evidenceAvailability, 'inspection_timed_out');
+      expect(capsule.errors.single, contains('timed out'));
+    });
   });
 }

@@ -14,6 +14,31 @@ const _remoteMcpTools = <String>{
 
 const _policyDigestHeader = 'X-Project-Atlas-Policy-Digest';
 
+String buildMcpHiddenProcessStartScript({
+  required String executable,
+  required List<String> args,
+  required String stdoutPath,
+  required String stderrPath,
+  required String workingDirectory,
+}) {
+  String quote(String value) => "'${value.replaceAll("'", "''")}'";
+  final psArgs = args.map(quote).join(', ');
+  return '''
+\$processPath = [Environment]::GetEnvironmentVariable('Path', 'Process')
+if ([string]::IsNullOrWhiteSpace(\$processPath)) {
+  \$processPath = [Environment]::GetEnvironmentVariable('PATH', 'Process')
+}
+if (-not [string]::IsNullOrWhiteSpace(\$processPath)) {
+  [Environment]::SetEnvironmentVariable('PATH', \$null, 'Process')
+  [Environment]::SetEnvironmentVariable('Path', \$processPath, 'Process')
+}
+New-Item -ItemType File -Force -Path ${quote(stdoutPath)} | Out-Null
+New-Item -ItemType File -Force -Path ${quote(stderrPath)} | Out-Null
+\$process = Start-Process -FilePath ${quote(executable)} -ArgumentList @($psArgs) -WorkingDirectory ${quote(workingDirectory)} -WindowStyle Hidden -RedirectStandardOutput ${quote(stdoutPath)} -RedirectStandardError ${quote(stderrPath)} -PassThru
+Write-Output \$process.Id
+''';
+}
+
 class McpConnectorAutostartConfig {
   final bool enabled;
   final String pythonPath;
@@ -550,21 +575,13 @@ class McpConnectorAutostartService {
     required String stderrPath,
     required String workingDirectory,
   }) async {
-    final psArgs = args.map(_psQuote).join(', ');
-    final script =
-        '''
-\$processPath = [Environment]::GetEnvironmentVariable('Path', 'Process')
-if ([string]::IsNullOrWhiteSpace(\$processPath)) {
-  \$processPath = [Environment]::GetEnvironmentVariable('PATH', 'Process')
-}
-if (-not [string]::IsNullOrWhiteSpace(\$processPath)) {
-  [Environment]::SetEnvironmentVariable('PATH', \$null, 'Process')
-  [Environment]::SetEnvironmentVariable('Path', \$processPath, 'Process')
-}
-New-Item -ItemType File -Force -Path ${_psQuote(stdoutPath)} | Out-Null
-New-Item -ItemType File -Force -Path ${_psQuote(stderrPath)} | Out-Null
-Start-Process -FilePath ${_psQuote(executable)} -ArgumentList @($psArgs) -WorkingDirectory ${_psQuote(workingDirectory)} -WindowStyle Hidden
-''';
+    final script = buildMcpHiddenProcessStartScript(
+      executable: executable,
+      args: args,
+      stdoutPath: stdoutPath,
+      stderrPath: stderrPath,
+      workingDirectory: workingDirectory,
+    );
     final result = await Process.run('powershell.exe', [
       '-NoProfile',
       '-ExecutionPolicy',
@@ -575,6 +592,11 @@ Start-Process -FilePath ${_psQuote(executable)} -ArgumentList @($psArgs) -Workin
     if (result.exitCode != 0) {
       throw StateError(
         'Failed to start ${p.basename(executable)}: ${result.stderr}',
+      );
+    }
+    if (int.tryParse('${result.stdout}'.trim()) == null) {
+      throw StateError(
+        'Started ${p.basename(executable)} without a verifiable process id.',
       );
     }
   }
@@ -617,9 +639,5 @@ Start-Process -FilePath ${_psQuote(executable)} -ArgumentList @($psArgs) -Workin
 
   static bool _looksLikeRepoRoot(Directory dir) {
     return File(p.join(dir.path, 'tools', 'atlas_mcp_gateway.py')).existsSync();
-  }
-
-  static String _psQuote(String value) {
-    return "'${value.replaceAll("'", "''")}'";
   }
 }

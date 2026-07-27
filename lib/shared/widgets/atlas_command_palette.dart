@@ -55,10 +55,9 @@ class _AtlasCommandPaletteState extends State<AtlasCommandPalette> {
     super.initState();
     widget.projects.then((rows) {
       if (!mounted) return;
-      final sorted = [...rows]
-        ..sort(
-          (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
-        );
+      final sorted = [
+        ...rows,
+      ]..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
       setState(() {
         _all = sorted;
         _loaded = true;

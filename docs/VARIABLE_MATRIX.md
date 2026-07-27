@@ -4,7 +4,7 @@ This matrix describes the configuration variables used by the current public
 Project Atlas source. It intentionally contains names, defaults, and handling
 rules only—never live values, credentials, or machine-specific paths.
 
-Last reviewed: 2026-07-24. This is a reconciliation reference: it records
+Last reviewed: 2026-07-27. This is a reconciliation reference: it records
 where each value is read, how precedence works, and whether it is portable
 between installs. It never records a live value.
 
@@ -21,11 +21,19 @@ When unset, Atlas uses `project_atlas.sqlite` in the platform application
 support directory. The override is compile-time, not a normal runtime setting.
 `ATLAS_MCP_SMOKE_DB` is the process environment exception.
 
-## System-derived process inputs (not Atlas configuration)
+The application version is not an environment variable. `pubspec.yaml` is
+authoritative, and `dart run tools/generate_build_metadata.dart` writes
+`lib/app/build_metadata.dart` for Settings and MCP. CI fails if the generated
+file differs. `requirements-ci.txt` similarly pins the gateway's direct Python
+dependencies for the Windows CI environment.
+
+## System-derived and transient process inputs
 
 | Input | Used by | Handling | Reconciliation note |
 |---|---|---|---|
 | Windows process `Path` / `PATH` | `lib/services/mcp_connector_autostart_service.dart` | The hidden PowerShell launcher reads either spelling from the inherited process environment and restores the canonical `Path` spelling before it starts a child process. | This is not an Atlas setting and is never persisted. Record it here so a future launcher reconciliation does not mistake this compatibility normalization for user configuration. |
+| `ATLAS_RUNTIME_COMMAND_B64` | Generated Windows runtime wrapper | Atlas injects one UTF-8/base64 operator-authored command for the child wrapper, then removes the variable before invoking the command. | Internal and process-local. Operators must not set it, persist it, or treat base64 as encryption. |
+| `ATLAS_RUNTIME_WORKDIR_B64` | Generated Windows runtime wrapper | Atlas injects the optional UTF-8/base64 working directory, applies it with a literal-path operation, then removes the variable. | Internal and process-local. The value may reveal local layout and must never appear in public logs or fixtures. |
 
 ## MCP gateway environment
 
@@ -51,6 +59,32 @@ The gateway refuses to start without a disclosure policy. Static mode also
 requires a token. OAuth mode requires a resource URL, at least one authorization
 server, and exactly one token-validation mechanism: JWKS or introspection.
 
+## MCP connector autostart file
+
+The optional `.local/atlas_mcp_connector_autostart.json` file is ignored local
+configuration, not an environment-variable source. Atlas validates existing
+gateway metadata, required tool inventory, policy digest, and OAuth metadata
+before it accepts a service as healthy. Gateway and tunnel stdout/stderr are
+redirected into `.local/runs/`; process IDs and the autostart result are also
+recorded there rather than mixed into the desktop process.
+
+| JSON field | Default | Handling |
+|---|---|---|
+| `enabled` | `false` | The file is inert until explicitly enabled. |
+| `pythonPath` | `python` | Local executable path; may reveal machine layout. |
+| `gatewayScriptPath` | `tools/atlas_mcp_gateway.py` | Resolved relative to the detected repository root when not absolute. |
+| `projectAtlasExePath` | `build/windows/x64/runner/Release/project_atlas.exe` | Must identify the local Atlas release executable. |
+| `disclosurePolicyPath` | `.local/atlas_mcp_remote_disclosure.json` | Required ignored policy file; security-sensitive. |
+| `disclosureAuditLogPath` | `.local/runs/atlas-mcp-disclosure-audit.jsonl` | Ignored local audit output. |
+| `host` / `port` | `127.0.0.1` / `4874` | Loopback is the safe default; non-loopback binding is security-sensitive. |
+| `authMode` | `oauth` | Autostart accepts the same hardened authentication contract as the gateway. |
+| `resourceUrl` / `authorizationServers` / `scope` | Unset / empty / `atlas.read` | Required OAuth metadata when OAuth autostart is enabled. |
+| `jwksUrl` / `introspectionUrl` | Unset | Exactly one is required for OAuth token validation. |
+| `allowedOrigins` | Empty | Additional browser origins; security-sensitive. |
+| `tunnelEnabled` | `true` | Requires a configured tunnel client before it can start successfully. |
+| `tunnelClientPath` | Unset | Local executable path; never commit a machine-specific value. |
+| `tunnelProfile` / `tunnelProfileDir` | `project-atlas` / `.local/tunnel-client/profiles` | Local tunnel profile inputs; keep credentials and provider state ignored. |
+
 ## Test and verification variables
 
 | Variable | Used by | Purpose | Commit value? |
@@ -64,12 +98,16 @@ required tables, and refuses to seed a database that already contains projects,
 work items, or documents. The seeder does not independently enforce SQLite
 `user_version`; the current runtime schema is documented in
 [`DATA_MODEL.md`](DATA_MODEL.md). The fixture also seeds public-safe Project
-Sources rows for Operations screenshots.
+Sources rows for the Sources & Health screenshot, including the v27 Capsule
+ledger checkpoint required to render accepted truth. Disposable local-source
+folders are created beside the isolated database so Capsule can demonstrate a
+normal freshness preflight without using a real workspace path.
 
 ## In-application settings
 
-These values are saved in Atlas's local `app_meta` table through the Settings
-screen. They are not process environment variables.
+These values are managed through the Settings screen. Except for the DPAPI
+secret called out below, they are saved in Atlas's local `app_meta` table and
+are not process environment variables.
 
 | Setting key | UI purpose | Default | Sensitive |
 |---|---|---|---|
@@ -100,6 +138,13 @@ reconciliation: saving the Settings suggestion persists `mistral`; leaving the
 stored value blank uses the runtime fallback. Do not treat the two as a single
 default without a separate behavior-alignment change.
 
+The app-support secret store uses `atlas_secure_secrets.json` with
+`atlas_secure_secrets.json.bak` as its last atomic backup. Values must be
+DPAPI ciphertext strings and the file is capped at 1 MiB. A malformed primary
+is renamed with a `.corrupt-<timestamp>` suffix before Atlas attempts backup
+recovery; an invalid or missing backup fails closed. These artifacts are
+machine/user-bound and must never be copied as portable configuration.
+
 ## Persisted UI and operational state
 
 These `app_meta` keys are real variables, but they are local state rather than
@@ -115,6 +160,8 @@ reconciliation procedure explicitly calls for it.
 | `projects_tab::pinned_categories`, `projects_tab::pinned_projects`, `projects_tab::collapsed_sections`, `projects_tab::visible_categories` | Projects screen | Empty JSON arrays / no saved preference | JSON UI state; local project/category references may not transfer. |
 | Projects search query and `/` focus registration | `ProjectsScreen` and `AtlasSearchFocusRegistry` | Empty query; `/` focuses the visible Projects query field | Transient widget state only. It is intentionally not written to `app_meta`, exported, or reconciled between installations. |
 | `project_health_finding_suppressions_v1` | Project-health review workflow | Empty suppression list | JSON review-state preference; retain only with evidence. |
+| `local_project_refresh_last_run_v1` | Linked-project refresh scheduler and Sources & Health | No previous run is shown | JSON status record containing trigger, outcome, timestamps, retry state, and aggregate counts. It is operational evidence, not portable configuration. |
+| `usefulness_benchmark_v1` | Settings local usefulness benchmark | Empty session list | Versioned JSON containing timestamps, accepted/rejected categories, lookup counts, delegation outcome, and rework count only. It retains at most 200 sessions and 256 KiB, stores no project content, and has no outbound path. |
 
 ## Recovery paths and one-shot handoffs
 
@@ -139,6 +186,24 @@ can be private, stale, removable, or point at a different Atlas instance.
   `*_outbox` directory, while continuing to emit only generic secondary labels.
 - Atlas never renames or writes these linked-project compatibility sources.
 - Ambiguous fallback candidates are skipped instead of guessed.
+
+## Fixed safety limits (not configuration variables)
+
+These bounds are intentionally code-owned. Changing one is a behavior and
+security review, not a deployment-time tuning exercise.
+
+| Boundary | Current limit / default | Source |
+|---|---|---|
+| Local MCP JSON-RPC request | 1 MiB per line/request | `AtlasMcpJsonRpcServer.maxRequestBytes` |
+| Runtime retained output | 16 KiB each for stdout and stderr, keeping the bounded tail and marking truncation | `RuntimeProcessRunner.defaultOutputByteLimit` |
+| Runtime command timeout | 30 minutes for general commands; narrower actions use shorter explicit limits | `ProjectRuntimeService` |
+| Runtime process-tree termination grace | 5 seconds | `RuntimeProcessRunner` |
+| Runtime health HTTP status | Any `200` through `399` unless the service is constructed with an exact accepted set | `isAcceptedRuntimeHealthStatus` |
+| Runtime readiness aggregation | All declared health and port checks must pass by default | `RuntimeReadinessPolicy.all` |
+| Capsule identity file / directory scan | 1 MiB per metadata file, 1,000 entries, 5-second resolution timeout | `ProjectIdentityResolver` |
+| Capsule identity cache | 128 revision-keyed entries | `ProjectIdentityResolver` |
+| DPAPI secret-store file | 1 MiB, ciphertext strings only | `WindowsSecretStore` |
+| Local usefulness benchmark | 200 sessions and 256 KiB | `UsefulnessBenchmarkService` |
 
 ## Gateway CLI and external manual contracts
 

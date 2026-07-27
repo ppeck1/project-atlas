@@ -30,9 +30,7 @@ TodayBuckets bucketTodayItems(List<WorkItem> items, {required DateTime now}) {
   final overdue = items
       .where(
         (i) =>
-            i.dueAt != null &&
-            i.dueAt!.isBefore(today) &&
-            i.status != 'doing',
+            i.dueAt != null && i.dueAt!.isBefore(today) && i.status != 'doing',
       )
       .toList();
   final dueToday = items

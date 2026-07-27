@@ -894,7 +894,7 @@ String _normalizedProjectSourceIdentity({
   ],
 )
 class AppDb extends _$AppDb {
-  AppDb() : super(openEncryptedExecutor());
+  AppDb() : super(openPlaintextExecutor());
   AppDb.withExecutor(QueryExecutor executor) : super(executor);
 
   static const kGeneralTasksProjectId = 'atlas-general-tasks';
@@ -923,6 +923,8 @@ class AppDb extends _$AppDb {
       'project_runtime_default_capsule_source_path';
   static const kProjectRuntimeDefaultCapsuleProfile =
       'project_runtime_default_capsule_profile';
+  static const kLocalProjectRefreshLastRun =
+      'local_project_refresh_last_run_v1';
   static const kTelegramBotToken = 'telegram_bot_token';
   static const kTelegramChatId = 'telegram_chat_id';
   static const kTelegramEnabled = 'telegram_enabled';
@@ -5445,6 +5447,15 @@ class AppDb extends _$AppDb {
             ..where((t) => t.projectId.equals(projectId))
             ..limit(1))
           .getSingleOrNull();
+
+  Future<List<ProjectRuntimeProfile>> getAutostartProjectRuntimeProfiles() =>
+      (select(projectRuntimeProfiles)..where(
+            (profile) =>
+                profile.enabled.equals(true) &
+                profile.autostart.equals(true) &
+                profile.launchCommand.isNotNull(),
+          ))
+          .get();
 
   Future<ProjectRuntimeProfile> saveProjectRuntimeProfile({
     required String projectId,

@@ -110,7 +110,9 @@ class GithubRemoteMetadataService {
         return uri.replace(userInfo: '').toString();
       }
     } catch (e) {
-      debugPrint('[Atlas] GithubRemoteMetadataService._sanitizeRemoteUrl: URI parse failed for "$remoteUrl": $e');
+      debugPrint(
+        '[Atlas] GithubRemoteMetadataService._sanitizeRemoteUrl: URI parse failed for "$remoteUrl": $e',
+      );
     }
     return remoteUrl;
   }

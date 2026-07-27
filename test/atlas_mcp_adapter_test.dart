@@ -64,6 +64,29 @@ void main() {
       }
     });
 
+    test(
+      'advertises closed top-level schemas and rejects unknown inputs',
+      () async {
+        final tools = adapter.listTools();
+        expect(
+          tools.every(
+            (tool) =>
+                (tool.toJson()['inputSchema'] as Map)['additionalProperties'] ==
+                false,
+          ),
+          isTrue,
+        );
+
+        final result = await adapter.callTool('list_projects', {
+          'includeArchived': false,
+          'unexpected': true,
+        });
+        expect(result.isError, isTrue);
+        expect((result.data as Map)['error'], 'invalid_arguments');
+        expect((result.data as Map)['diagnostics'], isNotEmpty);
+      },
+    );
+
     test('advertises bounded workload filter schemas', () {
       final tools = {for (final tool in adapter.listTools()) tool.name: tool};
       for (final name in [
@@ -800,7 +823,6 @@ void main() {
       final runResult = await adapter.callTool('run_project_enrichment', {
         'refreshLinkedProjects': false,
         'includeSourceDocuments': false,
-        'refreshSummaries': false,
       });
       final listResult = await adapter.callTool('list_project_enrichment_runs');
       final runId = (((runResult.data as Map)['run'] as Map)['id']).toString();

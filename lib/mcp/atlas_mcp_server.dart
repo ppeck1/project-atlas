@@ -16,11 +16,22 @@ class AtlasMcpTool {
     required this.inputSchema,
   });
 
+  Map<String, Object?> get strictInputSchema => {
+    ...inputSchema,
+    'additionalProperties': false,
+  };
+
   Map<String, Object?> toJson() => {
     'name': name,
     'description': description,
-    'inputSchema': inputSchema,
+    'inputSchema': strictInputSchema,
   };
+}
+
+class AtlasMcpArgumentException implements Exception {
+  final List<Map<String, Object?>> diagnostics;
+
+  const AtlasMcpArgumentException(this.diagnostics);
 }
 
 class AtlasMcpCallResult {
@@ -482,7 +493,29 @@ class AtlasMcpAdapter {
     Map<String, Object?> arguments = const {},
   ]) async {
     try {
+      final tool = listTools().where((candidate) => candidate.name == name);
+      if (tool.isEmpty) {
+        return AtlasMcpCallResult(
+          data: {'error': 'method_not_found', 'tool': name},
+          isError: true,
+        );
+      }
+      final diagnostics = _workloadValidatedTools.contains(name)
+          ? const <Map<String, Object?>>[]
+          : _validateMcpArguments(arguments, tool.single.strictInputSchema);
+      if (diagnostics.isNotEmpty) {
+        throw AtlasMcpArgumentException(diagnostics);
+      }
       return AtlasMcpCallResult(data: await _dispatch(name, arguments));
+    } on AtlasMcpArgumentException catch (error) {
+      return AtlasMcpCallResult(
+        data: {
+          'error': 'invalid_arguments',
+          'tool': name,
+          'diagnostics': error.diagnostics,
+        },
+        isError: true,
+      );
     } on AtlasLlmTaskTransitionException catch (error) {
       return AtlasMcpCallResult(
         data: {...error.toJson(), 'tool': name},
@@ -503,6 +536,105 @@ class AtlasMcpAdapter {
         data: {'error': error.toString(), 'tool': name},
         isError: true,
       );
+    }
+  }
+
+  static const _workloadValidatedTools = {
+    'atlas.workload_snapshot',
+    'atlas.project_workload',
+    'atlas.suggest_next_work',
+  };
+
+  static List<Map<String, Object?>> _validateMcpArguments(
+    Map<String, Object?> arguments,
+    Map<String, Object?> schema,
+  ) {
+    final diagnostics = <Map<String, Object?>>[];
+    final properties = schema['properties'];
+    final allowed = properties is Map
+        ? properties.keys.map((key) => '$key').toSet()
+        : const <String>{};
+    for (final key in arguments.keys) {
+      if (!allowed.contains(key)) {
+        diagnostics.add({
+          'path': key,
+          'code': 'unknown_property',
+          'message': 'Unknown argument.',
+        });
+      }
+    }
+    final required = schema['required'];
+    if (required is Iterable) {
+      for (final key in required.map((value) => '$value')) {
+        if (!arguments.containsKey(key)) {
+          diagnostics.add({
+            'path': key,
+            'code': 'required',
+            'message': 'Required argument is missing.',
+          });
+        }
+      }
+    }
+    if (properties is Map) {
+      for (final entry in arguments.entries) {
+        final property = properties[entry.key];
+        if (property is! Map) continue;
+        _validateMcpArgumentValue(
+          entry.value,
+          property.map((key, value) => MapEntry('$key', value)),
+          entry.key,
+          diagnostics,
+        );
+      }
+    }
+    return diagnostics;
+  }
+
+  static void _validateMcpArgumentValue(
+    Object? value,
+    Map<String, Object?> schema,
+    String path,
+    List<Map<String, Object?>> diagnostics,
+  ) {
+    final type = schema['type'];
+    final validType = switch (type) {
+      'string' => value is String,
+      'boolean' => value is bool,
+      'integer' => value is int,
+      'object' => value is Map,
+      'array' => value is List,
+      _ => true,
+    };
+    if (!validType) {
+      diagnostics.add({
+        'path': path,
+        'code': 'type',
+        'message': 'Expected $type.',
+      });
+      return;
+    }
+    if (value is String) {
+      final minLength = schema['minLength'];
+      if (minLength is int && value.length < minLength) {
+        diagnostics.add({
+          'path': path,
+          'code': 'min_length',
+          'message': 'Value is shorter than $minLength character(s).',
+        });
+      }
+    }
+    if (value is List && schema['items'] is Map) {
+      final itemSchema = (schema['items'] as Map).map(
+        (key, value) => MapEntry('$key', value),
+      );
+      for (var index = 0; index < value.length; index += 1) {
+        _validateMcpArgumentValue(
+          value[index],
+          itemSchema,
+          '$path[$index]',
+          diagnostics,
+        );
+      }
     }
   }
 

@@ -409,7 +409,9 @@ class ProjectFreshnessService {
         return decoded.map((key, value) => MapEntry('$key', value));
       }
     } catch (e) {
-      debugPrint('[Atlas] ProjectFreshnessService._decodeObjectMap: JSON decode failed: $e');
+      debugPrint(
+        '[Atlas] ProjectFreshnessService._decodeObjectMap: JSON decode failed: $e',
+      );
     }
     return const {};
   }

@@ -63,18 +63,24 @@ void main() {
       expect(resolveNavSelectedIndex('/library', _paths), 4);
     });
 
-    test('does not match /today-extra (path that merely starts with /today)', () {
-      // /today-extra starts with '/today' as a string but '/today' is not
-      // followed by '/' so the prefix rule should not match.
-      expect(resolveNavSelectedIndex('/today-extra', _paths), -1);
-    });
+    test(
+      'does not match /today-extra (path that merely starts with /today)',
+      () {
+        // /today-extra starts with '/today' as a string but '/today' is not
+        // followed by '/' so the prefix rule should not match.
+        expect(resolveNavSelectedIndex('/today-extra', _paths), -1);
+      },
+    );
 
-    test('longer prefix wins when destination paths are prefixes of each other', () {
-      // Synthetic scenario: /a and /a/b are both destinations.
-      // /a/b/c should resolve to index 1 (/a/b), not index 0 (/a).
-      final paths = ['/a', '/a/b'];
-      expect(resolveNavSelectedIndex('/a/b/c', paths), 1);
-    });
+    test(
+      'longer prefix wins when destination paths are prefixes of each other',
+      () {
+        // Synthetic scenario: /a and /a/b are both destinations.
+        // /a/b/c should resolve to index 1 (/a/b), not index 0 (/a).
+        final paths = ['/a', '/a/b'];
+        expect(resolveNavSelectedIndex('/a/b/c', paths), 1);
+      },
+    );
 
     test('returns -1 for empty location against real paths', () {
       expect(resolveNavSelectedIndex('', _paths), -1);

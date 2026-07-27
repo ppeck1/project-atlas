@@ -14,10 +14,7 @@ import 'project_detail_atoms.dart';
 class ProjectChangeLogSection extends StatefulWidget {
   final String projectId;
 
-  const ProjectChangeLogSection({
-    super.key,
-    required this.projectId,
-  });
+  const ProjectChangeLogSection({super.key, required this.projectId});
 
   @override
   State<ProjectChangeLogSection> createState() =>
@@ -308,7 +305,9 @@ class _ProjectChangeLogSectionState extends State<ProjectChangeLogSection> {
                 running || hasSummary
                     ? Icons.auto_awesome_outlined
                     : Icons.error_outline,
-                color: running || hasSummary ? _colors.primary : Colors.redAccent,
+                color: running || hasSummary
+                    ? _colors.primary
+                    : Colors.redAccent,
                 size: 16,
               ),
               const SizedBox(width: 8),

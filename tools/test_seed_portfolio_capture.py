@@ -80,6 +80,16 @@ CREATE TABLE project_capsule_revisions (
   accepted_at INTEGER NOT NULL,
   UNIQUE(project_id, revision_number)
 );
+CREATE TABLE project_capsule_ledger_checkpoints (
+  project_id TEXT PRIMARY KEY NOT NULL,
+  head_revision_id TEXT NOT NULL,
+  head_revision_number INTEGER NOT NULL,
+  revision_count INTEGER NOT NULL,
+  head_content_hash TEXT NOT NULL,
+  ledger_digest TEXT NOT NULL,
+  dirty INTEGER NOT NULL DEFAULT 1,
+  verified_at INTEGER NOT NULL
+);
 CREATE TABLE project_registry (
   id TEXT PRIMARY KEY NOT NULL,
   atlas_project_id TEXT,
@@ -143,6 +153,19 @@ class SeedPortfolioCaptureTest(unittest.TestCase):
                 ).fetchone()[0],
                 "remote_url_legacy",
             )
+            local_source = connection.execute(
+                """
+                SELECT local_path, git_root, normalized_identity
+                FROM project_registry
+                WHERE id = 'registry-portfolio-local'
+                """
+            ).fetchone()
+            self.assertTrue(Path(local_source[0]).is_dir())
+            self.assertEqual(local_source[0], local_source[1])
+            self.assertEqual(local_source[2], local_source[0].lower())
+            self.assertTrue(
+                Path(local_source[0]).is_relative_to(self.database_path.parent)
+            )
             self.assertEqual(
                 connection.execute(
                     "SELECT value FROM app_meta WHERE key = 'active_project_id'"
@@ -157,7 +180,7 @@ class SeedPortfolioCaptureTest(unittest.TestCase):
             )
             baseline = connection.execute(
                 """
-                SELECT revision_number, source_kind, truth_json
+                SELECT revision_number, source_kind, truth_json, content_hash
                 FROM project_capsule_revisions
                 WHERE project_id = 'atlas-portfolio-demo'
                 """
@@ -165,6 +188,19 @@ class SeedPortfolioCaptureTest(unittest.TestCase):
             self.assertEqual(baseline[0], 1)
             self.assertEqual(baseline[1], "capture_fixture_baseline")
             self.assertIn('"schema":"atlas.project_capsule_truth.v1"', baseline[2])
+            checkpoint = connection.execute(
+                """
+                SELECT head_revision_id, head_revision_number, revision_count,
+                       head_content_hash, ledger_digest, dirty
+                FROM project_capsule_ledger_checkpoints
+                WHERE project_id = 'atlas-portfolio-demo'
+                """
+            ).fetchone()
+            self.assertEqual(checkpoint[0], "capsule-baseline-atlas-portfolio-demo")
+            self.assertEqual(checkpoint[1:3], (1, 1))
+            self.assertEqual(checkpoint[3], baseline[3])
+            self.assertEqual(len(checkpoint[4]), 64)
+            self.assertEqual(checkpoint[5], 0)
 
     def test_refuses_to_overwrite_seeded_database(self) -> None:
         seed_database(self.database_path)

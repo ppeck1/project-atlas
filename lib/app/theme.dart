@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 
 import '../shared/theme/atlas_colors.dart';
 
@@ -25,8 +25,6 @@ ThemeData buildAtlasTheme() {
         side: BorderSide(color: colors.line),
       ),
     ),
-    extensions: const <ThemeExtension<dynamic>>[
-      AtlasColors.defaults,
-    ],
+    extensions: const <ThemeExtension<dynamic>>[AtlasColors.defaults],
   );
 }

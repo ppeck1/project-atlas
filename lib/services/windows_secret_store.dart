@@ -15,11 +15,48 @@ abstract class SecretStore {
   Future<void> delete(String key);
 }
 
+class SecretStoreCorruptionException implements Exception {
+  final String quarantinedPath;
+  final bool backupRecovered;
+
+  const SecretStoreCorruptionException({
+    required this.quarantinedPath,
+    required this.backupRecovered,
+  });
+
+  @override
+  String toString() =>
+      'The encrypted secret store was corrupt and quarantined. '
+      'backupRecovered=$backupRecovered';
+}
+
+class SecretStoreCorruptionState {
+  final String quarantinedPath;
+  final bool backupRecovered;
+  final DateTime detectedAt;
+
+  const SecretStoreCorruptionState({
+    required this.quarantinedPath,
+    required this.backupRecovered,
+    required this.detectedAt,
+  });
+}
+
 class WindowsSecretStore implements SecretStore {
   static const _fileName = 'atlas_secure_secrets.json';
   static const _description = 'Project Atlas integration secret';
+  static const _maxStoreBytes = 1024 * 1024;
 
-  const WindowsSecretStore();
+  final File? fileOverride;
+  final List<int> Function(List<int>)? protectOverride;
+  final String Function(List<int>)? unprotectOverride;
+  SecretStoreCorruptionState? lastCorruption;
+
+  WindowsSecretStore({
+    this.fileOverride,
+    this.protectOverride,
+    this.unprotectOverride,
+  });
 
   @override
   Future<String?> read(String key) async {
@@ -27,16 +64,28 @@ class WindowsSecretStore implements SecretStore {
     final encoded = values[key];
     if (encoded is! String || encoded.isEmpty) return null;
     try {
-      return _unprotect(base64Decode(encoded));
-    } on FormatException {
-      return null;
+      return _decodeProtectedValue(encoded);
+    } catch (_) {
+      final recovered = await _recoverCorruptStore(await _file());
+      final backupValue = recovered[key];
+      if (backupValue is! String || backupValue.isEmpty) return null;
+      try {
+        return _decodeProtectedValue(backupValue);
+      } catch (_) {
+        throw SecretStoreCorruptionException(
+          quarantinedPath: lastCorruption!.quarantinedPath,
+          backupRecovered: false,
+        );
+      }
     }
   }
 
   @override
   Future<void> write(String key, String value) async {
     final values = await _readValues();
-    values[key] = base64Encode(_protect(utf8.encode(value)));
+    values[key] = base64Encode(
+      protectOverride?.call(utf8.encode(value)) ?? _protect(utf8.encode(value)),
+    );
     await _writeValues(values);
   }
 
@@ -47,6 +96,7 @@ class WindowsSecretStore implements SecretStore {
   }
 
   Future<File> _file() async {
+    if (fileOverride != null) return fileOverride!;
     final support = await getApplicationSupportDirectory();
     return File(p.join(support.path, _fileName));
   }
@@ -55,20 +105,82 @@ class WindowsSecretStore implements SecretStore {
     final file = await _file();
     if (!await file.exists()) return <String, Object?>{};
     try {
-      final decoded = jsonDecode(await file.readAsString());
-      return decoded is Map
-          ? Map<String, Object?>.from(decoded)
-          : <String, Object?>{};
-    } on FormatException {
-      return <String, Object?>{};
+      return await _decodeStoreFile(file);
+    } catch (_) {
+      return _recoverCorruptStore(file);
     }
   }
 
   Future<void> _writeValues(Map<String, Object?> values) async {
     final file = await _file();
     await file.parent.create(recursive: true);
-    await file.writeAsString(jsonEncode(values), flush: true);
+    final temporary = File('${file.path}.tmp');
+    final backup = File('${file.path}.bak');
+    if (await temporary.exists()) await temporary.delete();
+    await temporary.writeAsString(jsonEncode(values), flush: true);
+    var movedPrimary = false;
+    try {
+      if (await file.exists()) {
+        if (await backup.exists()) await backup.delete();
+        await file.rename(backup.path);
+        movedPrimary = true;
+      }
+      await temporary.rename(file.path);
+    } catch (_) {
+      if (await temporary.exists()) await temporary.delete();
+      if (movedPrimary && !await file.exists() && await backup.exists()) {
+        await backup.rename(file.path);
+      }
+      rethrow;
+    }
   }
+
+  Future<Map<String, Object?>> _decodeStoreFile(File file) async {
+    final length = await file.length();
+    if (length > _maxStoreBytes) {
+      throw const FormatException('Secret store exceeds its byte limit.');
+    }
+    final decoded = jsonDecode(await file.readAsString());
+    if (decoded is! Map) {
+      throw const FormatException('Secret store root must be an object.');
+    }
+    final values = Map<String, Object?>.from(decoded);
+    if (values.values.any((value) => value is! String)) {
+      throw const FormatException('Secret store values must be ciphertext.');
+    }
+    return values;
+  }
+
+  Future<Map<String, Object?>> _recoverCorruptStore(File file) async {
+    final timestamp = DateTime.now().toUtc().microsecondsSinceEpoch;
+    final quarantine = File('${file.path}.corrupt-$timestamp');
+    if (await file.exists()) await file.rename(quarantine.path);
+    final backup = File('${file.path}.bak');
+    try {
+      final recovered = await _decodeStoreFile(backup);
+      await _writeValues(recovered);
+      lastCorruption = SecretStoreCorruptionState(
+        quarantinedPath: quarantine.path,
+        backupRecovered: true,
+        detectedAt: DateTime.now(),
+      );
+      return recovered;
+    } catch (_) {
+      lastCorruption = SecretStoreCorruptionState(
+        quarantinedPath: quarantine.path,
+        backupRecovered: false,
+        detectedAt: DateTime.now(),
+      );
+      throw SecretStoreCorruptionException(
+        quarantinedPath: quarantine.path,
+        backupRecovered: false,
+      );
+    }
+  }
+
+  String _decodeProtectedValue(String encoded) =>
+      unprotectOverride?.call(base64Decode(encoded)) ??
+      _unprotect(base64Decode(encoded));
 
   List<int> _protect(List<int> value) => _crypt(value, protect: true);
   String _unprotect(List<int> value) => utf8.decode(_crypt(value));

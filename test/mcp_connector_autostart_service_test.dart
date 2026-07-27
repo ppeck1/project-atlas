@@ -46,6 +46,23 @@ void main() {
     expect(config.disclosureAuditLogPath, r'D:\atlas-state\remote-audit.jsonl');
   });
 
+  test('hidden process launch wires output logs and returns a PID', () {
+    final script = buildMcpHiddenProcessStartScript(
+      executable: 'python.exe',
+      args: const ['gateway.py'],
+      stdoutPath: r'C:\runs\gateway.out.log',
+      stderrPath: r'C:\runs\gateway.err.log',
+      workingDirectory: r'C:\atlas',
+    );
+
+    expect(script, contains('-RedirectStandardOutput'));
+    expect(script, contains(r'C:\runs\gateway.out.log'));
+    expect(script, contains('-RedirectStandardError'));
+    expect(script, contains(r'C:\runs\gateway.err.log'));
+    expect(script, contains('-PassThru'));
+    expect(script, contains(r'Write-Output $process.Id'));
+  });
+
   test('skips autostart when local config is missing', () async {
     final temp = await Directory.systemTemp.createTemp(
       'atlas_mcp_autostart_missing_',

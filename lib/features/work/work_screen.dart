@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../db/app_db.dart';
 import '../../services/workload_planning_service.dart';
+import '../../shared/models/app_state.dart';
 import '../../shared/models/app_state_scope.dart';
 import '../../shared/widgets/create_work_item_dialog.dart';
 import '../today/work_item_detail_sheet.dart';
@@ -27,6 +28,10 @@ class _WorkScreenState extends State<WorkScreen> {
   Future<WorkloadSnapshot>? _snapshotFuture;
   final Set<String> _selected = {};
   bool _didLoad = false;
+  bool _showOverview = false;
+  bool _newerStateAvailable = false;
+  AppState? _appState;
+  int _loadedDataRevision = 0;
 
   static const _groupLabels = {
     'ready': 'Ready',
@@ -48,7 +53,23 @@ class _WorkScreenState extends State<WorkScreen> {
     super.didChangeDependencies();
     if (_didLoad) return;
     _didLoad = true;
+    _appState = AppStateScope.read(context)..addListener(_handleProjectUpdate);
     _reload();
+  }
+
+  void _handleProjectUpdate() {
+    final state = _appState;
+    if (!mounted || state == null || _snapshotFuture == null) return;
+    if (state.projectDataRevision > _loadedDataRevision &&
+        !_newerStateAvailable) {
+      setState(() => _newerStateAvailable = true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _appState?.removeListener(_handleProjectUpdate);
+    super.dispose();
   }
 
   void _reload({bool clearSelection = false}) {
@@ -56,6 +77,8 @@ class _WorkScreenState extends State<WorkScreen> {
     setState(() {
       _projectsFuture = state.getVisibleProjects();
       _snapshotFuture = state.getWorkloadSnapshot(filters: _filters);
+      _loadedDataRevision = state.projectDataRevision;
+      _newerStateAvailable = false;
       if (clearSelection) _selected.clear();
     });
   }
@@ -68,6 +91,8 @@ class _WorkScreenState extends State<WorkScreen> {
     setState(() {
       _filters = nextFilters;
       _snapshotFuture = state.getWorkloadSnapshot(filters: _filters);
+      _loadedDataRevision = state.projectDataRevision;
+      _newerStateAvailable = false;
       _selected.clear();
     });
   }
@@ -116,7 +141,17 @@ class _WorkScreenState extends State<WorkScreen> {
                     projectScoped: widget.projectScoped,
                     onChanged: _setFilters,
                   ),
-                  _SnapshotPanel(snapshot: snapshot),
+                  _ProjectionBanner(snapshot: snapshot),
+                  if (_newerStateAvailable)
+                    _NewerStateBanner(
+                      onRefresh: () => _reload(clearSelection: true),
+                    ),
+                  _SnapshotPanel(
+                    snapshot: snapshot,
+                    expanded: _showOverview,
+                    onToggle: () =>
+                        setState(() => _showOverview = !_showOverview),
+                  ),
                   _BulkPlanningBar(
                     selectedCount: _selected.length,
                     onClear: () => setState(_selected.clear),
@@ -146,38 +181,81 @@ class _WorkScreenState extends State<WorkScreen> {
     for (final card in snapshot.cards) {
       grouped.putIfAbsent(card.boardGroup, () => []).add(card);
     }
-    return Scrollbar(
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final group in workloadBoardGroups)
-              if (group != 'done_closed' || grouped[group]!.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(right: 12),
-                  child: _BoardColumn(
-                    title: _groupLabels[group] ?? group,
-                    group: group,
-                    cards: grouped[group]!,
-                    selectedKeys: _selected,
-                    onSelectChanged: (card, selected) {
-                      setState(() {
-                        final key = _cardKey(card);
-                        if (selected) {
-                          _selected.add(key);
-                        } else {
-                          _selected.remove(key);
-                        }
-                      });
-                    },
-                    onOpen: _openCard,
+    final groups = [
+      for (final group in workloadBoardGroups)
+        if (group != 'done_closed' || grouped[group]!.isNotEmpty) group,
+    ];
+    Widget column(String group, {double? width}) => _BoardColumn(
+      title: _groupLabels[group] ?? group,
+      group: group,
+      cards: grouped[group]!,
+      width: width,
+      selectedKeys: _selected,
+      onSelectChanged: (card, selected) {
+        setState(() {
+          final key = _cardKey(card);
+          if (selected) {
+            _selected.add(key);
+          } else {
+            _selected.remove(key);
+          }
+        });
+      },
+      onOpen: _openCard,
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 900) {
+          return DefaultTabController(
+            key: const Key('workboard-compact-board'),
+            length: groups.length,
+            child: Column(
+              children: [
+                TabBar(
+                  isScrollable: true,
+                  tabAlignment: TabAlignment.start,
+                  tabs: [
+                    for (final group in groups)
+                      Tab(
+                        text:
+                            '${_groupLabels[group] ?? group} '
+                            '(${grouped[group]!.length})',
+                      ),
+                  ],
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: TabBarView(
+                      children: [
+                        for (final group in groups)
+                          column(group, width: double.infinity),
+                      ],
+                    ),
                   ),
                 ),
-          ],
-        ),
-      ),
+              ],
+            ),
+          );
+        }
+        return Scrollbar(
+          child: SingleChildScrollView(
+            key: const Key('workboard-wide-board'),
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final group in groups)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 12),
+                    child: column(group),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -681,10 +759,74 @@ class _FiltersBar extends StatelessWidget {
   }
 }
 
-class _SnapshotPanel extends StatelessWidget {
+class _ProjectionBanner extends StatelessWidget {
   final WorkloadSnapshot snapshot;
 
-  const _SnapshotPanel({required this.snapshot});
+  const _ProjectionBanner({required this.snapshot});
+
+  @override
+  Widget build(BuildContext context) {
+    final recorded =
+        snapshot.capsuleRevisionByProject.length -
+        snapshot.unrecordedCapsuleProjects.length;
+    final message = snapshot.capsuleRevisionByProject.isEmpty
+        ? 'Operational work is shown; accepted Capsule truth is not recorded for this view yet.'
+        : '$recorded project${recorded == 1 ? '' : 's'} anchored to accepted '
+              'Capsule truth'
+              '${snapshot.unrecordedCapsuleProjects.isEmpty ? '.' : '; ${snapshot.unrecordedCapsuleProjects.length} need truth acceptance.'}';
+    return Container(
+      key: const Key('workboard-projection-banner'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      color: Theme.of(context).colorScheme.primary.withAlpha(18),
+      child: Row(
+        children: [
+          const Icon(Icons.verified_outlined, size: 16),
+          const SizedBox(width: 8),
+          Expanded(child: Text(message, style: const TextStyle(fontSize: 12))),
+          const Tooltip(
+            message:
+                'The board projects accepted project truth and operational records; it does not replace either source.',
+            child: Icon(Icons.info_outline, size: 16),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NewerStateBanner extends StatelessWidget {
+  final VoidCallback onRefresh;
+
+  const _NewerStateBanner({required this.onRefresh});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialBanner(
+      key: const Key('workboard-newer-state-banner'),
+      content: const Text('Newer project state is available.'),
+      leading: const Icon(Icons.update),
+      actions: [
+        TextButton.icon(
+          onPressed: onRefresh,
+          icon: const Icon(Icons.refresh, size: 16),
+          label: const Text('Refresh'),
+        ),
+      ],
+    );
+  }
+}
+
+class _SnapshotPanel extends StatelessWidget {
+  final WorkloadSnapshot snapshot;
+  final bool expanded;
+  final VoidCallback onToggle;
+
+  const _SnapshotPanel({
+    required this.snapshot,
+    required this.expanded,
+    required this.onToggle,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -699,6 +841,14 @@ class _SnapshotPanel extends StatelessWidget {
         runSpacing: 8,
         crossAxisAlignment: WrapCrossAlignment.start,
         children: [
+          TextButton.icon(
+            onPressed: onToggle,
+            icon: Icon(
+              expanded ? Icons.expand_less : Icons.expand_more,
+              size: 18,
+            ),
+            label: Text(expanded ? 'Hide overview' : 'Show overview'),
+          ),
           _SnapshotMetric(label: 'Ready', value: snapshot.readyTasks),
           _SnapshotMetric(
             label: 'Blocked group',
@@ -710,66 +860,69 @@ class _SnapshotPanel extends StatelessWidget {
           ),
           _SnapshotMetric(label: 'Review', value: snapshot.reviewNeededTasks),
           _SnapshotMetric(label: 'Stale', value: snapshot.staleTasks),
-          _Breakdown(label: 'Actor', values: snapshot.tasksByActor),
-          _Breakdown(label: 'Risk', values: snapshot.tasksByRisk),
-          SizedBox(
-            width: 360,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Execution candidates',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
-                ),
-                const SizedBox(height: 4),
-                if (snapshot.suggestedNextItems.isEmpty)
+          if (expanded)
+            _Breakdown(label: 'Actor', values: snapshot.tasksByActor),
+          if (expanded) _Breakdown(label: 'Risk', values: snapshot.tasksByRisk),
+          if (expanded)
+            SizedBox(
+              width: 360,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   const Text(
-                    'No execution candidates match the filters.',
-                    style: TextStyle(fontSize: 12, color: Colors.white54),
-                  )
-                else
-                  ...snapshot.suggestedNextItems
-                      .take(5)
-                      .map(
-                        (card) => Text(
-                          '${card.projectTitle}: ${card.title}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 12),
+                    'Execution candidates',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+                  ),
+                  const SizedBox(height: 4),
+                  if (snapshot.suggestedNextItems.isEmpty)
+                    const Text(
+                      'No execution candidates match the filters.',
+                      style: TextStyle(fontSize: 12, color: Colors.white54),
+                    )
+                  else
+                    ...snapshot.suggestedNextItems
+                        .take(5)
+                        .map(
+                          (card) => Text(
+                            '${card.projectTitle}: ${card.title}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12),
+                          ),
                         ),
-                      ),
-              ],
+                ],
+              ),
             ),
-          ),
-          SizedBox(
-            width: 360,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Planning candidates',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
-                ),
-                const SizedBox(height: 4),
-                if (snapshot.planningCandidateItems.isEmpty)
+          if (expanded)
+            SizedBox(
+              width: 360,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   const Text(
-                    'No decision/context candidates match the filters.',
-                    style: TextStyle(fontSize: 12, color: Colors.white54),
-                  )
-                else
-                  ...snapshot.planningCandidateItems
-                      .take(5)
-                      .map(
-                        (card) => Text(
-                          '${card.projectTitle}: ${card.title}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 12),
+                    'Planning candidates',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+                  ),
+                  const SizedBox(height: 4),
+                  if (snapshot.planningCandidateItems.isEmpty)
+                    const Text(
+                      'No decision/context candidates match the filters.',
+                      style: TextStyle(fontSize: 12, color: Colors.white54),
+                    )
+                  else
+                    ...snapshot.planningCandidateItems
+                        .take(5)
+                        .map(
+                          (card) => Text(
+                            '${card.projectTitle}: ${card.title}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12),
+                          ),
                         ),
-                      ),
-              ],
+                ],
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -870,6 +1023,7 @@ class _BoardColumn extends StatelessWidget {
   final String title;
   final String group;
   final List<WorkloadCard> cards;
+  final double? width;
   final Set<String> selectedKeys;
   final void Function(WorkloadCard card, bool selected) onSelectChanged;
   final ValueChanged<WorkloadCard> onOpen;
@@ -878,6 +1032,7 @@ class _BoardColumn extends StatelessWidget {
     required this.title,
     required this.group,
     required this.cards,
+    this.width,
     required this.selectedKeys,
     required this.onSelectChanged,
     required this.onOpen,
@@ -887,7 +1042,7 @@ class _BoardColumn extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = _groupColor(group);
     return SizedBox(
-      width: 336,
+      width: width ?? 336,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

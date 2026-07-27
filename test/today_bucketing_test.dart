@@ -80,13 +80,16 @@ void main() {
       expect(b.phoneQueue, isEmpty);
     });
 
-    test('phone-queue item not already overdue/dueToday lands in phoneQueue', () {
-      final item = _item(id: 'e', phoneQueue: true, dueAt: tomorrow);
-      final b = bucketTodayItems([item], now: now);
-      expect(b.phoneQueue, contains(item));
-      expect(b.overdue, isEmpty);
-      expect(b.dueToday, isEmpty);
-    });
+    test(
+      'phone-queue item not already overdue/dueToday lands in phoneQueue',
+      () {
+        final item = _item(id: 'e', phoneQueue: true, dueAt: tomorrow);
+        final b = bucketTodayItems([item], now: now);
+        expect(b.phoneQueue, contains(item));
+        expect(b.overdue, isEmpty);
+        expect(b.dueToday, isEmpty);
+      },
+    );
 
     test('high-priority item not in earlier buckets lands in highPrio', () {
       final item = _item(id: 'f', priority: 'high');
@@ -109,12 +112,15 @@ void main() {
       expect(b.overdue, isEmpty);
     });
 
-    test('overdue item with phoneQueue flag lands in overdue, not phoneQueue', () {
-      final item = _item(id: 'i', dueAt: yesterday, phoneQueue: true);
-      final b = bucketTodayItems([item], now: now);
-      expect(b.overdue, contains(item));
-      expect(b.phoneQueue, isEmpty);
-    });
+    test(
+      'overdue item with phoneQueue flag lands in overdue, not phoneQueue',
+      () {
+        final item = _item(id: 'i', dueAt: yesterday, phoneQueue: true);
+        final b = bucketTodayItems([item], now: now);
+        expect(b.overdue, contains(item));
+        expect(b.phoneQueue, isEmpty);
+      },
+    );
 
     test('dueToday item with high priority stays only in dueToday', () {
       final item = _item(id: 'j', dueAt: today, priority: 'high');
@@ -159,21 +165,24 @@ void main() {
       expect(bAfter.overdue, isEmpty);
     });
 
-    test('month-end rollover: item due on Feb 1 flips correctly after midnight', () {
-      // today = Jan 31; item due Jan 31 should flip to overdue on Feb 1
-      final jan31 = DateTime(2026, 1, 31);
-      final item = _item(id: 'm', dueAt: jan31);
+    test(
+      'month-end rollover: item due on Feb 1 flips correctly after midnight',
+      () {
+        // today = Jan 31; item due Jan 31 should flip to overdue on Feb 1
+        final jan31 = DateTime(2026, 1, 31);
+        final item = _item(id: 'm', dueAt: jan31);
 
-      final beforeMidnight = DateTime(2026, 1, 31, 23, 59);
-      final bBefore = bucketTodayItems([item], now: beforeMidnight);
-      expect(bBefore.dueToday, contains(item));
-      expect(bBefore.overdue, isEmpty);
+        final beforeMidnight = DateTime(2026, 1, 31, 23, 59);
+        final bBefore = bucketTodayItems([item], now: beforeMidnight);
+        expect(bBefore.dueToday, contains(item));
+        expect(bBefore.overdue, isEmpty);
 
-      final afterMidnight = DateTime(2026, 2, 1, 0, 1);
-      final bAfter = bucketTodayItems([item], now: afterMidnight);
-      expect(bAfter.overdue, contains(item));
-      expect(bAfter.dueToday, isEmpty);
-    });
+        final afterMidnight = DateTime(2026, 2, 1, 0, 1);
+        final bAfter = bucketTodayItems([item], now: afterMidnight);
+        expect(bAfter.overdue, contains(item));
+        expect(bAfter.dueToday, isEmpty);
+      },
+    );
   });
 
   group('bucketTodayItems – empty list', () {

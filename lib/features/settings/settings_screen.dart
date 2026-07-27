@@ -6,13 +6,16 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../app/build_metadata.dart';
 import '../../db/app_db.dart';
 import '../../services/ollama_service.dart';
 import '../../services/atlas_agent_service.dart';
 import '../../services/mcp_disclosure_preview_service.dart';
+import '../../services/mcp_connector_autostart_service.dart';
 import '../../services/project_runtime_service.dart';
 import '../../services/recovery_artifact_retention_service.dart';
 import '../../services/telegram_service.dart';
+import '../../services/usefulness_benchmark_service.dart';
 import '../../shared/models/app_state.dart';
 import '../../shared/models/app_state_scope.dart';
 import '../../shared/widgets/contact_picker.dart';
@@ -469,6 +472,10 @@ class _IntegrationsTabState extends State<_IntegrationsTab>
           localProjectIdsReader: _readMcpLocalProjectIds,
           localProjectsReader: _readMcpLocalProjects,
         ),
+        const SizedBox(height: 16),
+        _McpConnectorStatus(
+          result: AppStateScope.of(context).mcpConnectorAutostartResult,
+        ),
         const SizedBox(height: 28),
         const Divider(color: _line),
         const SizedBox(height: 24),
@@ -539,6 +546,46 @@ class _IntegrationsTabState extends State<_IntegrationsTab>
           ),
         ),
       ],
+    );
+  }
+}
+
+class _McpConnectorStatus extends StatelessWidget {
+  final McpConnectorAutostartResult? result;
+
+  const _McpConnectorStatus({required this.result});
+
+  @override
+  Widget build(BuildContext context) {
+    final current = result;
+    final healthy =
+        current?.gatewayStarted == true ||
+        current?.gatewayAlreadyHealthy == true;
+    final label = current == null
+        ? 'Startup check pending'
+        : current.message ??
+              (healthy
+                  ? 'Gateway ready; output and errors are retained in local run logs.'
+                  : 'Gateway was not started.');
+    return Semantics(
+      label: 'MCP connector startup status',
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            healthy ? Icons.check_circle_outline : Icons.info_outline,
+            size: 18,
+            color: healthy ? Colors.greenAccent : _text54,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 12, color: _text54),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -2991,7 +3038,7 @@ class _AdminTabState extends State<_AdminTab> {
           icon: Icons.info_outline,
           iconColor: _text38,
           title: 'About',
-          subtitle: 'Project Atlas v1.1',
+          subtitle: 'Project Atlas v$atlasBuildName',
         ),
         const SizedBox(height: 10),
         const Text(
@@ -3000,6 +3047,8 @@ class _AdminTabState extends State<_AdminTab> {
           'No telemetry. Optional integrations transmit only when explicitly configured.',
           style: TextStyle(fontSize: 12, color: _text54, height: 1.6),
         ),
+        const SizedBox(height: 24),
+        _UsefulnessBenchmarkPanel(db: state.db),
         const SizedBox(height: 28),
         const Divider(color: _line),
         const SizedBox(height: 24),
@@ -3697,4 +3746,309 @@ class _MiniDropdown<T> extends StatelessWidget {
       ),
     );
   }
+}
+
+class _UsefulnessBenchmarkPanel extends StatefulWidget {
+  final AppDb db;
+
+  const _UsefulnessBenchmarkPanel({required this.db});
+
+  @override
+  State<_UsefulnessBenchmarkPanel> createState() =>
+      _UsefulnessBenchmarkPanelState();
+}
+
+class _UsefulnessBenchmarkPanelState extends State<_UsefulnessBenchmarkPanel> {
+  late final UsefulnessBenchmarkService _service;
+  List<UsefulnessBenchmarkSession> _sessions = const [];
+  UsefulnessBenchmarkSession? _active;
+  int _contextLookups = 0;
+  int _reworkCount = 0;
+  bool _busy = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _service = UsefulnessBenchmarkService(widget.db);
+    unawaited(_reload());
+  }
+
+  Future<void> _reload() async {
+    try {
+      final sessions = await _service.load();
+      final active = sessions
+          .where((session) => !session.isComplete)
+          .lastOrNull;
+      if (!mounted) return;
+      setState(() {
+        _sessions = sessions;
+        _active = active;
+        _contextLookups = active?.contextLookupCount ?? 0;
+        _reworkCount = active?.reworkCount ?? 0;
+        _busy = false;
+        _error = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = '$error';
+      });
+    }
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await action();
+      await _reload();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = '$error';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final summary = _service.summarize(_sessions);
+    final active = _active;
+    return Container(
+      key: const Key('usefulness-benchmark-panel'),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: _panel,
+        border: Border.all(color: _line),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.timer_outlined, color: _primary, size: 18),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Local usefulness benchmark',
+                  style: TextStyle(color: _text87, fontWeight: FontWeight.w700),
+                ),
+              ),
+              Text(
+                'Local metrics only',
+                style: TextStyle(color: _text54, fontSize: 11),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 18,
+            runSpacing: 8,
+            children: [
+              _BenchmarkMetric('Completed', '${summary.completedCount}'),
+              _BenchmarkMetric(
+                'Median resume',
+                _durationLabel(summary.medianResumeTime),
+              ),
+              _BenchmarkMetric(
+                'Median acceptance',
+                _durationLabel(summary.medianAcceptanceTime),
+              ),
+              _BenchmarkMetric(
+                'Choices',
+                '${summary.acceptedRecommendations} accepted / '
+                    '${summary.rejectedRecommendations} rejected',
+              ),
+              _BenchmarkMetric(
+                'Delegation',
+                '${summary.delegatedCompleted} completed / '
+                    '${summary.delegatedFailed} failed',
+              ),
+              _BenchmarkMetric('Rework', '${summary.reworkCount}'),
+            ],
+          ),
+          const SizedBox(height: 16),
+          if (_busy)
+            const LinearProgressIndicator(minHeight: 2)
+          else if (active == null)
+            FilledButton.icon(
+              onPressed: () => _run(() async {
+                await _service.start();
+              }),
+              icon: const Icon(Icons.play_arrow, size: 16),
+              label: const Text('Start benchmark session'),
+            )
+          else ...[
+            Wrap(
+              spacing: 18,
+              runSpacing: 12,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                _BenchmarkStepper(
+                  label: 'Context lookups',
+                  value: _contextLookups,
+                  onChanged: (value) => setState(() => _contextLookups = value),
+                ),
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(
+                      value: 'accepted',
+                      icon: Icon(Icons.check),
+                      label: Text('Accepted'),
+                    ),
+                    ButtonSegment(
+                      value: 'rejected',
+                      icon: Icon(Icons.close),
+                      label: Text('Rejected'),
+                    ),
+                  ],
+                  selected: {
+                    if (active.recommendationOutcome != null)
+                      active.recommendationOutcome!,
+                  },
+                  emptySelectionAllowed: true,
+                  onSelectionChanged: (selection) {
+                    if (selection.isEmpty) return;
+                    _run(() async {
+                      await _service.recordChoice(
+                        sessionId: active.id,
+                        recommendationOutcome: selection.single,
+                        contextLookupCount: _contextLookups,
+                      );
+                    });
+                  },
+                ),
+                DropdownButton<String>(
+                  value: active.delegationOutcome,
+                  hint: const Text('Delegation outcome'),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'not_delegated',
+                      child: Text('Not delegated'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'completed',
+                      child: Text('Completed'),
+                    ),
+                    DropdownMenuItem(value: 'failed', child: Text('Failed')),
+                    DropdownMenuItem(
+                      value: 'cancelled',
+                      child: Text('Cancelled'),
+                    ),
+                  ],
+                  onChanged: (value) {
+                    if (value == null) return;
+                    _run(() async {
+                      await _service.recordDelegation(
+                        sessionId: active.id,
+                        outcome: value,
+                      );
+                    });
+                  },
+                ),
+                _BenchmarkStepper(
+                  label: 'Rework',
+                  value: _reworkCount,
+                  onChanged: (value) => setState(() => _reworkCount = value),
+                ),
+                OutlinedButton.icon(
+                  onPressed: active.choiceRecordedAt == null
+                      ? null
+                      : () => _run(() async {
+                          await _service.recordAcceptance(
+                            sessionId: active.id,
+                            reworkCount: _reworkCount,
+                          );
+                        }),
+                  icon: const Icon(Icons.fact_check_outlined, size: 16),
+                  label: const Text('Record acceptance'),
+                ),
+                FilledButton.icon(
+                  onPressed: active.choiceRecordedAt == null
+                      ? null
+                      : () => _run(() async {
+                          await _service.complete(active.id);
+                        }),
+                  icon: const Icon(Icons.stop, size: 16),
+                  label: const Text('Complete'),
+                ),
+              ],
+            ),
+          ],
+          if (_error != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              _error!,
+              style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _BenchmarkMetric extends StatelessWidget {
+  final String label;
+  final String value;
+
+  const _BenchmarkMetric(this.label, this.value);
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 150,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: const TextStyle(color: _text54, fontSize: 11)),
+        const SizedBox(height: 2),
+        Text(value, style: const TextStyle(color: _text87)),
+      ],
+    ),
+  );
+}
+
+class _BenchmarkStepper extends StatelessWidget {
+  final String label;
+  final int value;
+  final ValueChanged<int> onChanged;
+
+  const _BenchmarkStepper({
+    required this.label,
+    required this.value,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Text('$label: $value', style: const TextStyle(color: _text87)),
+      IconButton(
+        tooltip: 'Decrease $label',
+        onPressed: value == 0 ? null : () => onChanged(value - 1),
+        icon: const Icon(Icons.remove, size: 16),
+      ),
+      IconButton(
+        tooltip: 'Increase $label',
+        onPressed: value >= 1000 ? null : () => onChanged(value + 1),
+        icon: const Icon(Icons.add, size: 16),
+      ),
+    ],
+  );
+}
+
+String _durationLabel(Duration? value) {
+  if (value == null) return 'Not measured';
+  if (value.inMinutes >= 1) {
+    final seconds = value.inSeconds.remainder(60);
+    return '${value.inMinutes}m ${seconds}s';
+  }
+  return '${value.inSeconds}s';
 }

@@ -120,7 +120,7 @@ class FocusSearchAction extends Action<FocusSearchIntent> {
 
 /// Returns the [Actions] map to pair with [atlasShortcuts].
 Map<Type, Action<Intent>> atlasActions() => {
-      NewWorkItemIntent: NewWorkItemAction(),
-      OpenCommandPaletteIntent: OpenCommandPaletteAction(),
-      FocusSearchIntent: FocusSearchAction(),
-    };
+  NewWorkItemIntent: NewWorkItemAction(),
+  OpenCommandPaletteIntent: OpenCommandPaletteAction(),
+  FocusSearchIntent: FocusSearchAction(),
+};

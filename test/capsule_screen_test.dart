@@ -117,6 +117,10 @@ void main() {
       expect(find.text('Build capsule resume surface'), findsOneWidget);
       expect(find.textContaining('Why here:'), findsOneWidget);
       expect(find.textContaining('Moves forward when:'), findsWidgets);
+      expect(find.textContaining('Owner:'), findsWidgets);
+      expect(find.textContaining('Next:'), findsOneWidget);
+      expect(find.textContaining('Before it can move:'), findsOneWidget);
+      expect(find.textContaining('Check:'), findsOneWidget);
 
       await tester.tap(find.text('Understand'));
       await _pumpFrames(tester);
@@ -130,6 +134,7 @@ void main() {
       await tester.tap(find.text('Audit'));
       await _pumpFrames(tester);
       expect(find.text('Freshness preflight'), findsOneWidget);
+      expect(find.text('Snapshot details'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Acceptance boundary'),
         300,

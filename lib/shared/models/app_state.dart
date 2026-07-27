@@ -20,6 +20,7 @@ import '../../services/local_git_visibility_service.dart';
 import '../../services/local_git_archive_service.dart';
 import '../../services/local_project_refresh_service.dart';
 import '../../services/local_operations_scanner.dart';
+import '../../services/mcp_connector_autostart_service.dart';
 import '../../services/ollama_service.dart';
 import '../../services/project_enrichment_service.dart';
 import '../../services/project_enrichment_audit_service.dart';
@@ -356,6 +357,7 @@ class LocalProjectBatchRefreshResult {
   final int skipped;
   final int failed;
   final bool alreadyRunning;
+  final String status;
   final List<String> warnings;
 
   const LocalProjectBatchRefreshResult({
@@ -367,8 +369,85 @@ class LocalProjectBatchRefreshResult {
     required this.skipped,
     required this.failed,
     this.alreadyRunning = false,
+    this.status = 'succeeded',
     required this.warnings,
   });
+
+  Map<String, Object?> toJson() => {
+    'status': status,
+    'considered': considered,
+    'refreshed': refreshed,
+    'created': created,
+    'updated': updated,
+    'unchanged': unchanged,
+    'skipped': skipped,
+    'failed': failed,
+    'alreadyRunning': alreadyRunning,
+    'warningCount': warnings.length,
+  };
+}
+
+class LocalProjectRefreshRunStatus {
+  final String trigger;
+  final String status;
+  final DateTime startedAt;
+  final DateTime finishedAt;
+  final DateTime? nextAttemptAt;
+  final int consecutiveFailures;
+  final LocalProjectBatchRefreshResult result;
+
+  const LocalProjectRefreshRunStatus({
+    required this.trigger,
+    required this.status,
+    required this.startedAt,
+    required this.finishedAt,
+    required this.nextAttemptAt,
+    required this.consecutiveFailures,
+    required this.result,
+  });
+
+  Map<String, Object?> toJson() => {
+    'schema': 'atlas.local_project_refresh_run.v1',
+    'trigger': trigger,
+    'status': status,
+    'startedAt': startedAt.toUtc().toIso8601String(),
+    'finishedAt': finishedAt.toUtc().toIso8601String(),
+    'nextAttemptAt': nextAttemptAt?.toUtc().toIso8601String(),
+    'consecutiveFailures': consecutiveFailures,
+    'result': result.toJson(),
+  };
+
+  static LocalProjectRefreshRunStatus? fromJson(Object? value) {
+    if (value is! Map) return null;
+    final map = value.map((key, value) => MapEntry('$key', value));
+    final resultValue = map['result'];
+    if (resultValue is! Map) return null;
+    final result = resultValue.map((key, value) => MapEntry('$key', value));
+    final startedAt = DateTime.tryParse('${map['startedAt'] ?? ''}');
+    final finishedAt = DateTime.tryParse('${map['finishedAt'] ?? ''}');
+    if (startedAt == null || finishedAt == null) return null;
+    int count(String key) => (result[key] as num?)?.toInt() ?? 0;
+    return LocalProjectRefreshRunStatus(
+      trigger: '${map['trigger'] ?? 'unknown'}',
+      status: '${map['status'] ?? 'failed'}',
+      startedAt: startedAt,
+      finishedAt: finishedAt,
+      nextAttemptAt: DateTime.tryParse('${map['nextAttemptAt'] ?? ''}'),
+      consecutiveFailures: (map['consecutiveFailures'] as num?)?.toInt() ?? 0,
+      result: LocalProjectBatchRefreshResult(
+        considered: count('considered'),
+        refreshed: count('refreshed'),
+        created: count('created'),
+        updated: count('updated'),
+        unchanged: count('unchanged'),
+        skipped: count('skipped'),
+        failed: count('failed'),
+        alreadyRunning: result['alreadyRunning'] == true,
+        status: '${result['status'] ?? map['status'] ?? 'failed'}',
+        warnings: const [],
+      ),
+    );
+  }
 }
 
 class ProjectReconciliationChannelStatus {
@@ -627,6 +706,11 @@ class AppState extends ChangeNotifier {
   );
 
   Timer? _localProjectRefreshTimer;
+  final Duration _localProjectRefreshInterval;
+  final Duration _localProjectRefreshRetryBase;
+  final LocalProjectRefreshService _backgroundLocalProjectRefreshService;
+  LocalProjectRefreshRunStatus? _lastLocalProjectRefreshRun;
+  int _localProjectRefreshConsecutiveFailures = 0;
   bool _summaryRefreshRunning = false;
   bool _localProjectRefreshRunning = false;
   bool _projectEnrichmentRunning = false;
@@ -649,9 +733,14 @@ class AppState extends ChangeNotifier {
   bool _portableExportRunning = false;
   bool _portableExportCancelRequested = false;
   final Map<String, AtlasOperationStatus> _operationStatuses = {};
+  int _projectDataRevision = 0;
+  McpConnectorAutostartResult? _mcpConnectorAutostartResult;
   final List<StreamSubscription<String?>> _settingsSubscriptions = [];
 
   bool get isProjectSummaryRefreshRunning => _summaryRefreshRunning;
+  int get projectDataRevision => _projectDataRevision;
+  McpConnectorAutostartResult? get mcpConnectorAutostartResult =>
+      _mcpConnectorAutostartResult;
   bool get projectAiSummariesEnabled => _projectAiSummariesEnabled;
   bool get projectAiSummaryIncludeLibrary => _projectAiSummaryIncludeLibrary;
   bool get projectAiSummaryAllowBulkRefresh =>
@@ -663,6 +752,8 @@ class AppState extends ChangeNotifier {
   bool isProjectChangeSummaryRunning(String projectId) =>
       _projectChangeSummaryRuns.containsKey(projectId);
   bool get isLocalProjectRefreshRunning => _localProjectRefreshRunning;
+  LocalProjectRefreshRunStatus? get lastLocalProjectRefreshRun =>
+      _lastLocalProjectRefreshRun;
   bool get isProjectEnrichmentRunning => _projectEnrichmentRunning;
   String? get projectEnrichmentStatus => _projectEnrichmentStatus;
   DateTime? get projectEnrichmentStartedAt => _projectEnrichmentStartedAt;
@@ -696,12 +787,20 @@ class AppState extends ChangeNotifier {
   AppState(
     this.db, {
     bool enableBackgroundSummaryRefresh = true,
+    Duration localProjectRefreshInterval = const Duration(hours: 12),
+    Duration localProjectRefreshRetryBase = const Duration(minutes: 15),
+    LocalProjectRefreshService backgroundLocalProjectRefreshService =
+        const LocalProjectRefreshService(),
     GithubArchiveFetcher? githubArchiveFetcher,
     SecretStore? secretStore,
   }) : _githubArchiveFetcher =
            githubArchiveFetcher ??
            GithubArchiveService.downloadPublicGithubArchive,
-       _secretStore = secretStore ?? const WindowsSecretStore() {
+       _secretStore = secretStore ?? WindowsSecretStore(),
+       _localProjectRefreshInterval = localProjectRefreshInterval,
+       _localProjectRefreshRetryBase = localProjectRefreshRetryBase,
+       _backgroundLocalProjectRefreshService =
+           backgroundLocalProjectRefreshService {
     _watchProjectAiSummarySettings();
     unawaited(
       _migrateRuntimeManifestPathSetting().catchError((
@@ -743,11 +842,81 @@ class AppState extends ChangeNotifier {
       }),
     );
     if (enableBackgroundSummaryRefresh) {
-      _localProjectRefreshTimer = Timer.periodic(
-        const Duration(hours: 12),
-        (_) => refreshLinkedLocalProjects(includeSourceDocuments: false),
-      );
+      unawaited(_restoreLocalProjectRefreshStatus());
+      _scheduleLocalProjectRefresh(_localProjectRefreshInterval);
     }
+  }
+
+  Future<void> _restoreLocalProjectRefreshStatus() async {
+    try {
+      final raw = await db.getMetaString(AppDb.kLocalProjectRefreshLastRun);
+      if (raw == null) return;
+      final restored = LocalProjectRefreshRunStatus.fromJson(jsonDecode(raw));
+      if (restored == null) return;
+      _lastLocalProjectRefreshRun = restored;
+      _localProjectRefreshConsecutiveFailures = restored.consecutiveFailures;
+      notifyListeners();
+    } catch (error, stackTrace) {
+      debugPrint('[Atlas] local refresh status restore failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+    }
+  }
+
+  Future<McpConnectorAutostartResult> startMcpConnectorIfConfigured({
+    McpConnectorAutostartService? service,
+  }) async {
+    final result = await (service ?? McpConnectorAutostartService())
+        .startIfConfigured();
+    _mcpConnectorAutostartResult = result;
+    notifyListeners();
+    return result;
+  }
+
+  void _scheduleLocalProjectRefresh(Duration delay) {
+    _localProjectRefreshTimer?.cancel();
+    _localProjectRefreshTimer = Timer(
+      delay,
+      () => unawaited(_runScheduledLocalProjectRefresh()),
+    );
+  }
+
+  Duration _localProjectRefreshBackoff(int failures) {
+    if (failures <= 0) return _localProjectRefreshInterval;
+    final exponent = (failures - 1).clamp(0, 5);
+    final multiplier = 1 << exponent;
+    final retry = _localProjectRefreshRetryBase * multiplier;
+    return retry > _localProjectRefreshInterval
+        ? _localProjectRefreshInterval
+        : retry;
+  }
+
+  Future<LocalProjectRefreshRunStatus> runScheduledLocalProjectRefreshNow() =>
+      _runScheduledLocalProjectRefresh();
+
+  Future<LocalProjectRefreshRunStatus>
+  _runScheduledLocalProjectRefresh() async {
+    final result = await refreshLinkedLocalProjects(
+      includeSourceDocuments: false,
+      trigger: 'scheduled',
+      service: _backgroundLocalProjectRefreshService,
+    );
+    final failed = result.status == 'failed' || result.status == 'partial';
+    _localProjectRefreshConsecutiveFailures = failed
+        ? _localProjectRefreshConsecutiveFailures + 1
+        : 0;
+    final delay = _localProjectRefreshBackoff(
+      _localProjectRefreshConsecutiveFailures,
+    );
+    _scheduleLocalProjectRefresh(delay);
+    await _recordLocalProjectRefreshRun(
+      trigger: 'scheduled',
+      status: result.status,
+      startedAt: _lastLocalProjectRefreshRun?.startedAt ?? DateTime.now(),
+      finishedAt: DateTime.now(),
+      nextAttemptAt: DateTime.now().add(delay),
+      result: result,
+    );
+    return _lastLocalProjectRefreshRun!;
   }
 
   static bool _metaBool(String? value, {required bool fallback}) {
@@ -1119,6 +1288,7 @@ class AppState extends ChangeNotifier {
       entityId: workItemId,
       inputJson: title,
     );
+    _projectDataRevision += 1;
     if (notify) notifyListeners();
     return workItemId;
   }
@@ -1323,11 +1493,28 @@ class AppState extends ChangeNotifier {
     int suggestionLimit = 5,
   }) async {
     final cards = await getWorkloadCards();
-    return WorkloadPlanner.snapshot(
+    final snapshot = WorkloadPlanner.snapshot(
       cards: cards,
       filters: filters,
       now: now,
       suggestionLimit: suggestionLimit,
+    );
+    final projectIds = {
+      ...snapshot.cards.map((card) => card.projectId),
+      if (filters.projectId != null) filters.projectId!,
+    };
+    final revisions = <String, String>{};
+    final unrecorded = <String>{};
+    final truthService = ProjectCapsuleTruthService(db);
+    for (final projectId in projectIds) {
+      final state = await truthService.load(projectId);
+      if (state == null) continue;
+      revisions[projectId] = state.revisionId;
+      if (!state.headMatchesCurrent) unrecorded.add(projectId);
+    }
+    return snapshot.withCapsuleProjection(
+      capsuleRevisionByProject: revisions,
+      unrecordedCapsuleProjects: unrecorded,
     );
   }
 
@@ -1450,10 +1637,8 @@ class AppState extends ChangeNotifier {
           'items': refs.map((ref) => ref.toJson()).toList(),
         }),
       );
-      // No notifyListeners: work_items writes invalidate Drift streams,
-      // llm_task_queue writes are broadcast via notifyUpdates in AppDb
-      // (watchLlmTasks*), and the workboard reloads itself explicitly after
-      // every bulk-planning action.
+      _projectDataRevision += 1;
+      notifyListeners();
     }
   }
 
@@ -2118,6 +2303,7 @@ class AppState extends ChangeNotifier {
         );
       }
     });
+    _projectDataRevision += 1;
     if (notify) notifyListeners();
   }
 
@@ -2247,6 +2433,27 @@ class AppState extends ChangeNotifier {
       db: db,
     ).runTest(profile, command: command);
     return run;
+  }
+
+  Future<ProjectRuntimeRun> stopProjectRuntime(String projectId) async {
+    final profile = await _runtimeProfileForAction(projectId);
+    return ProjectRuntimeService(db: db).runStop(profile);
+  }
+
+  Future<void> startConfiguredProjectRuntimes() async {
+    for (final profile in await db.getAutostartProjectRuntimeProfiles()) {
+      try {
+        await ProjectRuntimeService(db: db).runLaunch(profile);
+      } catch (error) {
+        await db.logEvent(
+          area: 'runtime',
+          action: 'runtime_autostart_failed',
+          entityType: 'project',
+          entityId: profile.projectId,
+          outputJson: jsonEncode({'error': error.toString()}),
+        );
+      }
+    }
   }
 
   Future<ProjectRuntimeRun> runProjectRuntimeCapsule(String projectId) async {
@@ -5750,6 +5957,7 @@ class AppState extends ChangeNotifier {
     Duration betweenProjects = const Duration(milliseconds: 100),
     LocalProjectRefreshService service = const LocalProjectRefreshService(),
     ProjectEnrichmentStatusCallback? onStatus,
+    String trigger = 'manual',
   }) async {
     if (_localProjectRefreshRunning) {
       return const LocalProjectBatchRefreshResult(
@@ -5761,9 +5969,11 @@ class AppState extends ChangeNotifier {
         skipped: 0,
         failed: 0,
         alreadyRunning: true,
+        status: 'already_running',
         warnings: ['Local project refresh is already running.'],
       );
     }
+    final startedAt = DateTime.now();
     _localProjectRefreshRunning = true;
     notifyListeners();
     var considered = 0;
@@ -5891,7 +6101,7 @@ class AppState extends ChangeNotifier {
           'warnings': warnings.length,
         }),
       );
-      return LocalProjectBatchRefreshResult(
+      final result = LocalProjectBatchRefreshResult(
         considered: considered,
         refreshed: refreshed,
         created: created,
@@ -5899,11 +6109,74 @@ class AppState extends ChangeNotifier {
         unchanged: unchanged,
         skipped: skipped,
         failed: failed,
+        status: failed > 0 ? 'partial' : 'succeeded',
         warnings: List.unmodifiable(warnings),
       );
+      await _recordLocalProjectRefreshRun(
+        trigger: trigger,
+        status: result.status,
+        startedAt: startedAt,
+        finishedAt: DateTime.now(),
+        nextAttemptAt: _lastLocalProjectRefreshRun?.nextAttemptAt,
+        result: result,
+      );
+      return result;
+    } catch (error, stackTrace) {
+      debugPrint('[Atlas] linked local project refresh failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      final result = LocalProjectBatchRefreshResult(
+        considered: considered,
+        refreshed: refreshed,
+        created: created,
+        updated: updated,
+        unchanged: unchanged,
+        skipped: skipped,
+        failed: failed + 1,
+        status: 'failed',
+        warnings: List.unmodifiable([...warnings, 'Refresh failed: $error']),
+      );
+      await _recordLocalProjectRefreshRun(
+        trigger: trigger,
+        status: result.status,
+        startedAt: startedAt,
+        finishedAt: DateTime.now(),
+        nextAttemptAt: _lastLocalProjectRefreshRun?.nextAttemptAt,
+        result: result,
+      );
+      return result;
     } finally {
       _localProjectRefreshRunning = false;
       notifyListeners();
+    }
+  }
+
+  Future<void> _recordLocalProjectRefreshRun({
+    required String trigger,
+    required String status,
+    required DateTime startedAt,
+    required DateTime finishedAt,
+    required DateTime? nextAttemptAt,
+    required LocalProjectBatchRefreshResult result,
+  }) async {
+    final run = LocalProjectRefreshRunStatus(
+      trigger: trigger,
+      status: status,
+      startedAt: startedAt,
+      finishedAt: finishedAt,
+      nextAttemptAt: nextAttemptAt,
+      consecutiveFailures: _localProjectRefreshConsecutiveFailures,
+      result: result,
+    );
+    _lastLocalProjectRefreshRun = run;
+    notifyListeners();
+    try {
+      await db.setMetaString(
+        AppDb.kLocalProjectRefreshLastRun,
+        jsonEncode(run.toJson()),
+      );
+    } catch (error, stackTrace) {
+      debugPrint('[Atlas] local refresh status persistence failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
     }
   }
 

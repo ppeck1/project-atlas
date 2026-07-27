@@ -250,10 +250,15 @@ def check_screenshots(repo: Path) -> list[dict[str, Any]]:
     return results
 
 
-def build_report(repo: Path, github_repo: str) -> dict[str, Any]:
+def build_report(
+    repo: Path,
+    github_repo: str,
+    *,
+    include_remote: bool = True,
+) -> dict[str, Any]:
     repo = repo.resolve()
     checks = [
-        *check_git(repo, github_repo),
+        *(check_git(repo, github_repo) if include_remote else []),
         *check_docs(repo),
         *check_screenshots(repo),
     ]
@@ -303,9 +308,18 @@ def main() -> int:
         action="store_true",
         help="Print JSON instead of Markdown.",
     )
+    parser.add_argument(
+        "--offline",
+        action="store_true",
+        help="Check public docs and captures without GitHub or branch state.",
+    )
     args = parser.parse_args()
 
-    report = build_report(Path(args.repo), args.github_repo)
+    report = build_report(
+        Path(args.repo),
+        args.github_repo,
+        include_remote=not args.offline,
+    )
     if args.json:
         print(json.dumps(report, indent=2))
     else:

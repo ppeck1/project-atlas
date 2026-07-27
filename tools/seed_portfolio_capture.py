@@ -137,8 +137,8 @@ PROJECT_SOURCES = (
         "registry-portfolio-local",
         "atlas-portfolio-demo",
         "Atlas Portfolio Demo",
-        r"C:\AtlasPortfolioCapture\AtlasPortfolioDemo",
-        r"C:\AtlasPortfolioCapture\AtlasPortfolioDemo",
+        None,
+        None,
         "software",
         "linked",
         "primary_working",
@@ -146,7 +146,7 @@ PROJECT_SOURCES = (
         "active",
         "evidence_only",
         10,
-        r"c:\atlasportfoliocapture\atlasportfoliodemo",
+        None,
     ),
     (
         "registry-portfolio-legacy-remote",
@@ -167,8 +167,8 @@ PROJECT_SOURCES = (
         "registry-release-local",
         "atlas-release-demo",
         "Release Readiness Demo",
-        r"C:\AtlasPortfolioCapture\ReleaseReadinessDemo",
-        r"C:\AtlasPortfolioCapture\ReleaseReadinessDemo",
+        None,
+        None,
         "software",
         "linked",
         "primary_working",
@@ -176,9 +176,11 @@ PROJECT_SOURCES = (
         "active",
         "evidence_only",
         10,
-        r"c:\atlasportfoliocapture\releasereadinessdemo",
+        None,
     ),
 )
+
+CAPSULE_LEDGER_SEED = "atlas.project_capsule_ledger.v1"
 
 
 def _capsule_truth(
@@ -215,6 +217,31 @@ def _canonical_json(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
 
+def _capsule_ledger_digest(
+    *,
+    revision_id: str,
+    project_id: str,
+    content_hash: str,
+    accepted_at: int,
+) -> str:
+    envelope = {
+        "previousDigest": CAPSULE_LEDGER_SEED,
+        "revisionId": revision_id,
+        "projectId": project_id,
+        "revisionNumber": 1,
+        "parentRevisionId": None,
+        "contentHash": content_hash,
+        "changedFields": {},
+        "actorType": "system",
+        "actorLabel": "Atlas",
+        "sourceKind": "capture_fixture_baseline",
+        "sourceId": None,
+        "reason": None,
+        "acceptedAtEpochSeconds": accepted_at,
+    }
+    return hashlib.sha256(_canonical_json(envelope).encode("utf-8")).hexdigest()
+
+
 def seed_database(database_path: Path) -> None:
     resolved = database_path.resolve()
     if "portfolio-capture" not in str(resolved).lower():
@@ -233,6 +260,7 @@ def seed_database(database_path: Path) -> None:
             "documents",
             "app_meta",
             "project_capsule_revisions",
+            "project_capsule_ledger_checkpoints",
         }
         tables = {
             row[0]
@@ -296,6 +324,8 @@ def seed_database(database_path: Path) -> None:
                     priority=priority,
                 )
                 truth_json = _canonical_json(truth)
+                content_hash = hashlib.sha256(truth_json.encode("utf-8")).hexdigest()
+                revision_id = f"capsule-baseline-{project_id}"
                 connection.execute(
                     """
                     INSERT INTO project_capsule_revisions (
@@ -307,10 +337,31 @@ def seed_database(database_path: Path) -> None:
                               'capture_fixture_baseline', NULL, NULL, ?)
                     """,
                     (
-                        f"capsule-baseline-{project_id}",
+                        revision_id,
                         project_id,
-                        hashlib.sha256(truth_json.encode("utf-8")).hexdigest(),
+                        content_hash,
                         truth_json,
+                        now,
+                    ),
+                )
+                connection.execute(
+                    """
+                    INSERT INTO project_capsule_ledger_checkpoints (
+                        project_id, head_revision_id, head_revision_number,
+                        revision_count, head_content_hash, ledger_digest,
+                        dirty, verified_at
+                    ) VALUES (?, ?, 1, 1, ?, ?, 0, ?)
+                    """,
+                    (
+                        project_id,
+                        revision_id,
+                        content_hash,
+                        _capsule_ledger_digest(
+                            revision_id=revision_id,
+                            project_id=project_id,
+                            content_hash=content_hash,
+                            accepted_at=now,
+                        ),
                         now,
                     ),
                 )
@@ -398,6 +449,14 @@ def seed_database(database_path: Path) -> None:
                 precedence,
                 normalized_identity,
             ) in PROJECT_SOURCES:
+                if source_type == "local_path":
+                    capture_source = (
+                        resolved.parent / "sources" / project_id
+                    ).resolve()
+                    capture_source.mkdir(parents=True, exist_ok=True)
+                    local_path = str(capture_source)
+                    git_root = local_path
+                    normalized_identity = local_path.lower()
                 connection.execute(
                     """
                     INSERT INTO project_registry (

@@ -34,8 +34,9 @@ class _ProjectTagsSectionState extends State<ProjectTagsSection> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _watchTags ??=
-        AppStateScope.of(context).watchTagsForProject(widget.projectId);
+    _watchTags ??= AppStateScope.of(
+      context,
+    ).watchTagsForProject(widget.projectId);
   }
 
   @override

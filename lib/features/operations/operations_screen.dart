@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../db/app_db.dart';
 import '../../services/local_operations_scanner.dart';
+import '../../shared/models/app_state.dart';
 import '../../shared/models/app_state_scope.dart';
 import '../../shared/theme/atlas_colors.dart';
 
@@ -77,7 +78,9 @@ class _OperationsScreenState extends State<OperationsScreen>
     try {
       await AppStateScope.of(context).ensureOperationsScansFolder();
     } catch (e) {
-      debugPrint('[Atlas] _ensureScanFolder: ensureOperationsScansFolder failed: $e');
+      debugPrint(
+        '[Atlas] _ensureScanFolder: ensureOperationsScansFolder failed: $e',
+      );
     }
   }
 
@@ -120,7 +123,7 @@ class _OperationsScreenState extends State<OperationsScreen>
     return Scaffold(
       backgroundColor: colors.bg,
       appBar: AppBar(
-        title: const Text('Operations'),
+        title: const Text('Sources & Health'),
         bottom: TabBar(
           controller: _tabs,
           isScrollable: true,
@@ -129,11 +132,11 @@ class _OperationsScreenState extends State<OperationsScreen>
           labelColor: colors.primary,
           unselectedLabelColor: _text54,
           tabs: const [
-            Tab(text: 'Scan Runs'),
-            Tab(text: 'Review Candidates'),
-            Tab(text: 'Project Sources'),
-            Tab(text: 'Project Health'),
-            Tab(text: 'Warnings'),
+            Tab(text: 'Scans'),
+            Tab(text: 'Needs review'),
+            Tab(text: 'Linked sources'),
+            Tab(text: 'Health checks'),
+            Tab(text: 'Issues'),
           ],
         ),
       ),
@@ -1471,7 +1474,9 @@ class _EnrichmentRunTileState extends State<_EnrichmentRunTile> {
             }
           })
           .catchError((Object e) {
-            debugPrint('[Atlas] _loadFindings: getProjectEnrichmentFindingsForRun cache update failed: $e');
+            debugPrint(
+              '[Atlas] _loadFindings: getProjectEnrichmentFindingsForRun cache update failed: $e',
+            );
           }),
     );
     return future;
@@ -2957,6 +2962,7 @@ class _RegistryTabState extends State<_RegistryTab> {
                   visibleCount: rows.length,
                   refreshingLinked:
                       _refreshingLinked || state.isLocalProjectRefreshRunning,
+                  lastRun: state.lastLocalProjectRefreshRun,
                   onRefreshLinked: () => _refreshLinkedProjects(context),
                   onFilterChanged: (filter) => setState(() => _filter = filter),
                 ),
@@ -2993,6 +2999,7 @@ class _RegistryQueueToolbar extends StatelessWidget {
   final _RegistryFilter filter;
   final int visibleCount;
   final bool refreshingLinked;
+  final LocalProjectRefreshRunStatus? lastRun;
   final VoidCallback onRefreshLinked;
   final ValueChanged<_RegistryFilter> onFilterChanged;
 
@@ -3000,6 +3007,7 @@ class _RegistryQueueToolbar extends StatelessWidget {
     required this.filter,
     required this.visibleCount,
     required this.refreshingLinked,
+    required this.lastRun,
     required this.onRefreshLinked,
     required this.onFilterChanged,
   });
@@ -3007,6 +3015,14 @@ class _RegistryQueueToolbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).extension<AtlasColors>()!;
+    final run = lastRun;
+    final finished = run?.finishedAt.toLocal();
+    final runLabel = run == null || finished == null
+        ? 'No refresh recorded'
+        : 'Last: ${_refreshStatusLabel(run.status)} '
+              '${finished.month}/${finished.day} '
+              '${finished.hour.toString().padLeft(2, '0')}:'
+              '${finished.minute.toString().padLeft(2, '0')}';
     return Container(
       color: colors.panel,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -3039,6 +3055,21 @@ class _RegistryQueueToolbar extends StatelessWidget {
             '$visibleCount visible',
             style: const TextStyle(fontSize: 12, color: _text54),
           ),
+          Tooltip(
+            message: run?.nextAttemptAt == null
+                ? runLabel
+                : '$runLabel. Next scheduled attempt: '
+                      '${run!.nextAttemptAt!.toLocal()}',
+            child: Text(
+              runLabel,
+              style: TextStyle(
+                fontSize: 12,
+                color: run?.status == 'failed'
+                    ? const Color(0xFFEF6A6A)
+                    : _text54,
+              ),
+            ),
+          ),
           OutlinedButton.icon(
             onPressed: refreshingLinked ? null : onRefreshLinked,
             icon: refreshingLinked
@@ -3054,6 +3085,14 @@ class _RegistryQueueToolbar extends StatelessWidget {
       ),
     );
   }
+
+  static String _refreshStatusLabel(String status) => switch (status) {
+    'succeeded' => 'successful',
+    'partial' => 'completed with issues',
+    'failed' => 'failed',
+    'already_running' => 'already running',
+    _ => status,
+  };
 }
 
 class _RegistryTile extends StatelessWidget {
@@ -3939,7 +3978,9 @@ List<String> _decodeList(String raw) {
     final decoded = jsonDecode(raw);
     if (decoded is List) return decoded.map((item) => '$item').toList();
   } catch (e) {
-    debugPrint('[Atlas] _decodeList (operations_screen): JSON decode failed: $e');
+    debugPrint(
+      '[Atlas] _decodeList (operations_screen): JSON decode failed: $e',
+    );
   }
   return const [];
 }
@@ -3954,7 +3995,9 @@ String _displayName(ProjectObservation observation) {
       if (value.isNotEmpty) return value;
     }
   } catch (e) {
-    debugPrint('[Atlas] _displayName (operations_screen): JSON decode of observation.rawJson failed: $e');
+    debugPrint(
+      '[Atlas] _displayName (operations_screen): JSON decode of observation.rawJson failed: $e',
+    );
   }
   final parts = observation.observedPath.split(RegExp(r'[\\/]'));
   return parts.isEmpty ? observation.observedPath : parts.last;
