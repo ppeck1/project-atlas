@@ -31,6 +31,11 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def canonical_text_sha256(path: Path) -> str:
+    text = path.read_text(encoding="utf-8")
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 def _pubspec_version(repo: Path) -> str:
     text = (repo / "pubspec.yaml").read_text(encoding="utf-8")
     match = re.search(r"^version:\s*([^\s]+)\s*$", text, re.MULTILINE)
@@ -73,7 +78,10 @@ def audit_repository(repo: Path) -> list[str]:
         errors.append("Capture fixture descriptor is missing.")
     else:
         fixture_path = repo / str(fixture.get("source", ""))
-        if not fixture_path.is_file() or fixture.get("sha256") != sha256(fixture_path):
+        if (
+            not fixture_path.is_file()
+            or fixture.get("sha256") != canonical_text_sha256(fixture_path)
+        ):
             errors.append("Capture fixture hash does not match.")
 
     captures = manifest.get("captures")

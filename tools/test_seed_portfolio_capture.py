@@ -164,7 +164,9 @@ class SeedPortfolioCaptureTest(unittest.TestCase):
             self.assertEqual(local_source[0], local_source[1])
             self.assertEqual(local_source[2], local_source[0].lower())
             self.assertTrue(
-                Path(local_source[0]).is_relative_to(self.database_path.parent)
+                Path(local_source[0])
+                .resolve()
+                .is_relative_to(self.database_path.parent.resolve())
             )
             self.assertEqual(
                 connection.execute(

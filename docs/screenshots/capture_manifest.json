@@ -6,7 +6,7 @@
   "fixture": {
     "kind": "synthetic_portfolio_capture",
     "source": "tools/seed_portfolio_capture.py",
-    "sha256": "ba088fd704962666636b0de770571f4068aceff31c0a1208d3aa118a7645b288"
+    "sha256": "30821ff8312acf75e9c7fa171342580055b61d672c2b268811da74d5ca1bc13e"
   },
   "captures": [
     {
