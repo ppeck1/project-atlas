@@ -43,10 +43,13 @@ class _TodayScreenState extends State<TodayScreen> {
     _midnightTimer?.cancel();
     final now = DateTime.now();
     final nextMidnight = DateTime(now.year, now.month, now.day + 1);
-    _midnightTimer = Timer(nextMidnight.difference(now) + const Duration(seconds: 1), () {
-      if (mounted) setState(() {});
-      _scheduleMidnightRefresh();
-    });
+    _midnightTimer = Timer(
+      nextMidnight.difference(now) + const Duration(seconds: 1),
+      () {
+        if (mounted) setState(() {});
+        _scheduleMidnightRefresh();
+      },
+    );
   }
 
   @override
@@ -550,9 +553,7 @@ class _TodayTaskGroupPanel extends StatelessWidget {
             ? colors.primary.withAlpha(0x1A)
             : colors.surfaceDeep,
         border: Border.all(
-          color: group.isGeneral
-              ? colors.primary.withAlpha(0x55)
-              : colors.line,
+          color: group.isGeneral ? colors.primary.withAlpha(0x55) : colors.line,
         ),
         borderRadius: BorderRadius.circular(8),
       ),

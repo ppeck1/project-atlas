@@ -8,6 +8,7 @@ import '../../services/atlas_agent_service.dart';
 import '../../services/project_capsule_service.dart';
 import '../../services/project_capsule_truth_service.dart';
 import '../../services/workload_planning_service.dart';
+import '../../shared/models/app_state.dart';
 import '../../shared/models/app_state_scope.dart';
 import '../../shared/theme/atlas_colors.dart';
 import '../../shared/widgets/atlas_command_palette.dart';
@@ -161,21 +162,84 @@ class _ProjectCapsuleBody extends StatefulWidget {
 
 class _ProjectCapsuleBodyState extends State<_ProjectCapsuleBody> {
   Future<ProjectCapsuleSnapshot?>? _snapshot;
+  AppState? _appState;
+  int _loadedDataRevision = 0;
+  bool _newerStateAvailable = false;
+  bool _refreshingLocalSource = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _snapshot ??= _load();
+    _appState ??= AppStateScope.read(context)
+      ..addListener(_handleProjectUpdate);
   }
 
-  Future<ProjectCapsuleSnapshot?> _load() {
+  void _handleProjectUpdate() {
+    final state = _appState;
+    if (!mounted || state == null) return;
+    if (state.projectDataRevision > _loadedDataRevision &&
+        !_newerStateAvailable) {
+      setState(() => _newerStateAvailable = true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _appState?.removeListener(_handleProjectUpdate);
+    super.dispose();
+  }
+
+  Future<ProjectCapsuleSnapshot?> _load() async {
     final loader = widget.loader;
-    if (loader != null) return loader(widget.projectId);
     final state = AppStateScope.read(context);
-    return ProjectCapsuleService(
-      AtlasAgentProjectCapsuleSource(AtlasAgentService(state)),
-      truthService: ProjectCapsuleTruthService(state.db),
-    ).buildSnapshot(widget.projectId);
+    final result = loader != null
+        ? await loader(widget.projectId)
+        : await ProjectCapsuleService(
+            AtlasAgentProjectCapsuleSource(AtlasAgentService(state)),
+            truthService: ProjectCapsuleTruthService(state.db),
+          ).buildSnapshot(widget.projectId);
+    _loadedDataRevision = state.projectDataRevision;
+    _newerStateAvailable = false;
+    return result;
+  }
+
+  void _refresh() {
+    setState(() {
+      _newerStateAvailable = false;
+      _snapshot = _load();
+    });
+  }
+
+  Future<void> _refreshLocalSource() async {
+    if (_refreshingLocalSource) return;
+    setState(() => _refreshingLocalSource = true);
+    try {
+      final result = await AppStateScope.read(context)
+          .refreshLinkedLocalProjects(
+            projectIds: [widget.projectId],
+            includeSourceDocuments: true,
+            betweenProjects: Duration.zero,
+            trigger: 'capsule',
+          );
+      if (!mounted) return;
+      if (!result.alreadyRunning) {
+        _refresh();
+      }
+      final message = result.alreadyRunning
+          ? 'Linked source refresh is already running.'
+          : 'Source refresh complete: ${result.refreshed} refreshed, ${result.skipped} skipped, ${result.failed} failed. Capsule rechecked.';
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Source refresh failed: $error')));
+    } finally {
+      if (mounted) setState(() => _refreshingLocalSource = false);
+    }
   }
 
   Future<void> _editTruth(ProjectCapsuleSnapshot capsule) async {
@@ -195,9 +259,7 @@ class _ProjectCapsuleBodyState extends State<_ProjectCapsuleBody> {
       ),
     );
     if (!mounted || !saved) return;
-    setState(() {
-      _snapshot = _load();
-    });
+    _refresh();
   }
 
   Future<void> _showTruthHistory(ProjectCapsuleSnapshot capsule) async {
@@ -243,9 +305,7 @@ class _ProjectCapsuleBodyState extends State<_ProjectCapsuleBody> {
             message: '${snapshot.error}',
             icon: Icons.error_outline,
             actionLabel: 'Try again',
-            onAction: () => setState(() {
-              _snapshot = _load();
-            }),
+            onAction: _refresh,
           );
         }
         final capsule = snapshot.data;
@@ -256,13 +316,38 @@ class _ProjectCapsuleBodyState extends State<_ProjectCapsuleBody> {
             icon: Icons.visibility_off_outlined,
           );
         }
-        return _CapsuleTabs(
-          capsule: capsule,
-          onChooseProject: widget.onChooseProject,
-          onEditTruth: widget.loader == null ? () => _editTruth(capsule) : null,
-          onShowTruthHistory: widget.loader == null
-              ? () => _showTruthHistory(capsule)
-              : null,
+        return Column(
+          children: [
+            if (_newerStateAvailable)
+              MaterialBanner(
+                key: const Key('capsule-newer-state-banner'),
+                content: const Text(
+                  'Newer accepted project state is available.',
+                ),
+                leading: const Icon(Icons.update),
+                actions: [
+                  TextButton.icon(
+                    onPressed: _refresh,
+                    icon: const Icon(Icons.refresh, size: 16),
+                    label: const Text('Refresh'),
+                  ),
+                ],
+              ),
+            Expanded(
+              child: _CapsuleTabs(
+                capsule: capsule,
+                onChooseProject: widget.onChooseProject,
+                onEditTruth: widget.loader == null
+                    ? () => _editTruth(capsule)
+                    : null,
+                onShowTruthHistory: widget.loader == null
+                    ? () => _showTruthHistory(capsule)
+                    : null,
+                onRefreshLocalSource: _refreshLocalSource,
+                refreshingLocalSource: _refreshingLocalSource,
+              ),
+            ),
+          ],
         );
       },
     );
@@ -274,12 +359,16 @@ class _CapsuleTabs extends StatelessWidget {
   final VoidCallback onChooseProject;
   final VoidCallback? onEditTruth;
   final VoidCallback? onShowTruthHistory;
+  final Future<void> Function() onRefreshLocalSource;
+  final bool refreshingLocalSource;
 
   const _CapsuleTabs({
     required this.capsule,
     required this.onChooseProject,
     required this.onEditTruth,
     required this.onShowTruthHistory,
+    required this.onRefreshLocalSource,
+    required this.refreshingLocalSource,
   });
 
   @override
@@ -306,20 +395,6 @@ class _CapsuleTabs extends StatelessWidget {
                 _Pill('Status', _text(capsule.project['status'], 'unknown')),
                 _Pill('Phase', _text(capsule.project['phase'], 'not set')),
                 _Pill('Priority', _text(capsule.project['priority'], 'normal')),
-                _Pill('Confidence', capsule.confidence),
-                Tooltip(
-                  message: capsule.contentHash,
-                  child: _Pill('Snapshot', capsule.revisionId),
-                ),
-                Tooltip(
-                  message: capsule.authoredTruth.contentHash,
-                  child: _Pill(
-                    'Truth',
-                    capsule.truthRevisionNumber == null
-                        ? 'unrecorded'
-                        : 'v${capsule.truthRevisionNumber}',
-                  ),
-                ),
               ],
             ),
           ),
@@ -336,7 +411,11 @@ class _CapsuleTabs extends StatelessWidget {
           Expanded(
             child: TabBarView(
               children: [
-                _ActTab(capsule),
+                _ActTab(
+                  capsule,
+                  onRefreshLocalSource: onRefreshLocalSource,
+                  refreshingLocalSource: refreshingLocalSource,
+                ),
                 _UnderstandTab(
                   capsule,
                   onEditTruth: onEditTruth,
@@ -354,8 +433,14 @@ class _CapsuleTabs extends StatelessWidget {
 
 class _ActTab extends StatelessWidget {
   final ProjectCapsuleSnapshot capsule;
+  final Future<void> Function() onRefreshLocalSource;
+  final bool refreshingLocalSource;
 
-  const _ActTab(this.capsule);
+  const _ActTab(
+    this.capsule, {
+    required this.onRefreshLocalSource,
+    required this.refreshingLocalSource,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -391,6 +476,26 @@ class _ActTab extends StatelessWidget {
               icon: const Icon(Icons.folder_open_outlined, size: 18),
               label: const Text('Project detail'),
             ),
+            if (_requiresLocalSourceRefresh(capsule.recommendation)) ...[
+              FilledButton.icon(
+                key: const Key('capsule-refresh-local-source'),
+                onPressed: refreshingLocalSource ? null : onRefreshLocalSource,
+                icon: refreshingLocalSource
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.sync, size: 18),
+                label: const Text('Refresh local source'),
+              ),
+              OutlinedButton.icon(
+                key: const Key('capsule-open-linked-sources'),
+                onPressed: () => context.go(_linkedSourcesLocation(projectId)),
+                icon: const Icon(Icons.radar_outlined, size: 18),
+                label: const Text('Source details'),
+              ),
+            ],
             if (capsule.pendingAgentProposals > 0)
               OutlinedButton.icon(
                 onPressed: () => context.go(
@@ -558,6 +663,7 @@ class _AuditTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final projectId = _text(capsule.project['projectId'], '');
     return ListView(
       key: const Key('capsule-audit-list'),
       padding: const EdgeInsets.all(16),
@@ -567,12 +673,21 @@ class _AuditTab extends StatelessWidget {
           Icons.schedule_outlined,
           _map(capsule.audit['freshness']),
         ),
+        _MapSection('Snapshot details', Icons.fingerprint, {
+          'Snapshot revision': capsule.revisionId,
+          'Snapshot hash': capsule.contentHash,
+          'Accepted truth revision': capsule.truthRevisionNumber == null
+              ? 'Not recorded'
+              : 'Version ${capsule.truthRevisionNumber}',
+          'Accepted truth hash': capsule.authoredTruth.contentHash,
+          'Confidence': capsule.confidence,
+        }),
         _MapSection(
           'Source posture',
           Icons.source_outlined,
           _map(capsule.audit['sources']),
           trailing: TextButton(
-            onPressed: () => context.go('/operations'),
+            onPressed: () => context.go(_linkedSourcesLocation(projectId)),
             child: const Text('Open Sources & Health'),
           ),
         ),
@@ -617,7 +732,7 @@ class _RecommendationCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: colors.selectedFill,
         border: Border.all(color: colors.primary),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -639,14 +754,10 @@ class _RecommendationCard extends StatelessWidget {
             spacing: 6,
             runSpacing: 6,
             children: [
-              _Pill(
-                'Accountable',
-                workloadLabel(recommendation.accountableOwner),
-              ),
-              _Pill('Next actor', workloadLabel(recommendation.nextActor)),
-              _Pill('Lane', workloadLabel(recommendation.selectionLane)),
+              _Pill('Owner', workloadLabel(recommendation.accountableOwner)),
+              _Pill('Next', workloadLabel(recommendation.nextActor)),
               if (recommendation.wipCount > 0)
-                _Pill('WIP', '${recommendation.wipCount}'),
+                _Pill('Active work', '${recommendation.wipCount}'),
             ],
           ),
           const SizedBox(height: 10),
@@ -665,15 +776,14 @@ class _RecommendationCard extends StatelessWidget {
           Text(recommendation.rationale),
           const SizedBox(height: 6),
           Text(
-            'Gate: ${workloadLabel(recommendation.gateKind)} — '
-            '${recommendation.gateInstruction}',
+            'Before it can move: ${recommendation.gateInstruction}',
             style: TextStyle(color: colors.inactive),
           ),
           const SizedBox(height: 4),
           Text(
             recommendation.proofRequired
-                ? 'Proof required: ${workloadLabel(recommendation.proofKind)}'
-                : 'Proof required: none',
+                ? 'Check: ${workloadLabel(recommendation.proofKind)}'
+                : 'Check: no additional proof needed',
             style: TextStyle(color: colors.inactive),
           ),
           const SizedBox(height: 4),
@@ -686,6 +796,21 @@ class _RecommendationCard extends StatelessWidget {
     );
   }
 }
+
+bool _requiresLocalSourceRefresh(ProjectCapsuleRecommendation recommendation) =>
+    recommendation.gateKind == 'freshness' &&
+    recommendation.action.toLowerCase().contains(
+      'refresh local project observation',
+    );
+
+String _linkedSourcesLocation(String projectId) => Uri(
+  path: '/operations',
+  queryParameters: {
+    'tab': 'linked',
+    'filter': 'linked',
+    if (projectId.trim().isNotEmpty) 'projectId': projectId.trim(),
+  },
+).toString();
 
 class _ActionSection extends StatelessWidget {
   final String title;

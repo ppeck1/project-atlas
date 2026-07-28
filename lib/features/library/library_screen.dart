@@ -391,13 +391,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
                     final filtered = _filter(all);
 
-                    final selected = filtered
-                        .where(
-                          (e) =>
-                              e.id == _selectedId &&
-                              e.isDraft == _selectedIsDraft,
-                        )
-                        .firstOrNull;
+                    final selected =
+                        filtered
+                            .where(
+                              (e) =>
+                                  e.id == _selectedId &&
+                                  e.isDraft == _selectedIsDraft,
+                            )
+                            .firstOrNull ??
+                        filtered.firstOrNull;
 
                     return Scaffold(
                       backgroundColor: _bg,
@@ -450,8 +452,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                           itemBuilder: (ctx, i) {
                                             final entry = filtered[i];
                                             final isSel =
-                                                _selectedId == entry.id &&
-                                                _selectedIsDraft ==
+                                                selected?.id == entry.id &&
+                                                selected?.isDraft ==
                                                     entry.isDraft;
                                             return _EntryTile(
                                               entry: entry,
@@ -469,10 +471,18 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                 const VerticalDivider(width: 1, color: _line),
                                 Expanded(
                                   child: selected == null
-                                      ? const Center(
-                                          child: Text(
-                                            'Select an item to view it.',
-                                            style: TextStyle(color: _text38),
+                                      ? Center(
+                                          child: Padding(
+                                            padding: const EdgeInsets.all(24),
+                                            child: Text(
+                                              all.isEmpty
+                                                  ? 'Import a document or image to begin your project library.'
+                                                  : 'Adjust the filters to view matching library items.',
+                                              textAlign: TextAlign.center,
+                                              style: const TextStyle(
+                                                color: _text38,
+                                              ),
+                                            ),
                                           ),
                                         )
                                       : _EntryViewer(

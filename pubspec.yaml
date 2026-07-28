@@ -1,5 +1,5 @@
 name: project_atlas
-description: "Project Atlas — local-first personal project management."
+description: "Project Atlas - a local-first command center for governed human-agent project work."
 publish_to: 'none'
 version: 1.4.2+3
 

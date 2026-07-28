@@ -29,10 +29,12 @@ class _ProjectMediaSectionState extends State<ProjectMediaSection> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _watchMedia ??=
-        AppStateScope.of(context).watchProjectMedia(widget.projectId);
-    _watchDocuments ??=
-        AppStateScope.of(context).watchDocumentsForProject(widget.projectId);
+    _watchMedia ??= AppStateScope.of(
+      context,
+    ).watchProjectMedia(widget.projectId);
+    _watchDocuments ??= AppStateScope.of(
+      context,
+    ).watchDocumentsForProject(widget.projectId);
   }
 
   @override
@@ -99,7 +101,9 @@ class _ProjectMediaSectionState extends State<ProjectMediaSection> {
                     itemBuilder: (context, i) => _MediaTile(
                       item: media[i],
                       onSetCover: () => state.setProjectCoverMedia(
-                          widget.projectId, media[i].id),
+                        widget.projectId,
+                        media[i].id,
+                      ),
                       onDelete: () => state.deleteProjectMedia(media[i].id),
                     ),
                   ),

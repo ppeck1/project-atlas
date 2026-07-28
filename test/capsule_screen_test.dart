@@ -117,6 +117,10 @@ void main() {
       expect(find.text('Build capsule resume surface'), findsOneWidget);
       expect(find.textContaining('Why here:'), findsOneWidget);
       expect(find.textContaining('Moves forward when:'), findsWidgets);
+      expect(find.textContaining('Owner:'), findsWidgets);
+      expect(find.textContaining('Next:'), findsOneWidget);
+      expect(find.textContaining('Before it can move:'), findsOneWidget);
+      expect(find.textContaining('Check:'), findsOneWidget);
 
       await tester.tap(find.text('Understand'));
       await _pumpFrames(tester);
@@ -130,6 +134,7 @@ void main() {
       await tester.tap(find.text('Audit'));
       await _pumpFrames(tester);
       expect(find.text('Freshness preflight'), findsOneWidget);
+      expect(find.text('Snapshot details'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Acceptance boundary'),
         300,
@@ -190,6 +195,59 @@ void main() {
     await _pumpFrames(tester);
     expect(find.text('Prove project switching is coherent.'), findsOneWidget);
     expect(find.text('Resume without reconstructing context.'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(minutes: 1));
+  });
+
+  testWidgets('offers project-scoped recovery for missing local evidence', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final db = AppDb.withExecutor(NativeDatabase.memory());
+    final state = AppState(db, enableBackgroundSummaryRefresh: false);
+    addTearDown(() async {
+      state.dispose();
+      await db.close();
+    });
+
+    await db.createProject('atlas', 'Project Atlas', DateTime.utc(2026));
+    final base = await _capsule(state, 'atlas');
+    final capsule = _withRecommendation(
+      base!,
+      const ProjectCapsuleRecommendation(
+        action: 'Refresh local project observation before planning.',
+        rationale: 'Project evidence is stale.',
+        owner: 'human',
+        transition: 'Complete the freshness preflight, then refresh Capsule.',
+        gateKind: 'freshness',
+        gateInstruction: 'Refresh local project observation before planning.',
+        selectionLane: 'gate',
+        selectionReason: 'Freshness preflight is required before planning.',
+        wipCount: 0,
+      ),
+    );
+
+    await tester.pumpWidget(_harness(state, loader: (_) async => capsule));
+    await _pumpFrames(tester);
+
+    expect(
+      find.byKey(const Key('capsule-refresh-local-source')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('capsule-open-linked-sources')),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const Key('capsule-refresh-local-source')),
+          )
+          .onPressed,
+      isNotNull,
+    );
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(minutes: 1));
@@ -542,6 +600,40 @@ Future<ProjectCapsuleSnapshot?> _capsule(AppState state, String projectId) =>
       AtlasAgentProjectCapsuleSource(AtlasAgentService(state)),
       now: () => DateTime.utc(2026, 7, 17, 12),
     ).buildSnapshot(projectId);
+
+ProjectCapsuleSnapshot _withRecommendation(
+  ProjectCapsuleSnapshot capsule,
+  ProjectCapsuleRecommendation recommendation,
+) => ProjectCapsuleSnapshot.derived(
+  generatedAt: capsule.generatedAt,
+  project: capsule.project,
+  intent: capsule.intent,
+  acceptedState: capsule.acceptedState,
+  scope: capsule.scope,
+  safeConstraints: capsule.safeConstraints,
+  verification: capsule.verification,
+  audit: capsule.audit,
+  authoredTruth: capsule.authoredTruth,
+  truthRevisionId: capsule.truthRevisionId,
+  truthRevisionNumber: capsule.truthRevisionNumber,
+  truthRevisionCount: capsule.truthRevisionCount,
+  truthRevisionRecorded: capsule.truthRevisionRecorded,
+  recommendation: recommendation,
+  readyItems: capsule.readyItems,
+  decisionItems: capsule.decisionItems,
+  inProgressItems: capsule.inProgressItems,
+  reviewItems: capsule.reviewItems,
+  blockedItems: capsule.blockedItems,
+  listTotals: capsule.listTotals,
+  decisions: capsule.decisions,
+  risks: capsule.risks,
+  gaps: capsule.gaps,
+  warnings: capsule.warnings,
+  errors: capsule.errors,
+  pendingAgentProposals: capsule.pendingAgentProposals,
+  pendingLlmTasks: capsule.pendingLlmTasks,
+  confidence: capsule.confidence,
+);
 
 Future<void> _pumpFrames(WidgetTester tester) async {
   for (var i = 0; i < 12; i++) {

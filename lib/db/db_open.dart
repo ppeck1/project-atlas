@@ -25,7 +25,7 @@ Future<File> resolveAtlasDatabaseFile() async {
 }
 
 /// Opens a plaintext SQLite database. Encryption is planned for a future release.
-QueryExecutor openEncryptedExecutor() {
+QueryExecutor openPlaintextExecutor() {
   return LazyDatabase(() async {
     final dbFile = await resolveAtlasDatabaseFile();
     await dbFile.parent.create(recursive: true);

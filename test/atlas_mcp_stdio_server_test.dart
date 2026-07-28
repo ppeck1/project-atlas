@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:project_atlas/app/build_metadata.dart';
 import 'package:project_atlas/db/app_db.dart';
 import 'package:project_atlas/mcp/atlas_mcp_server.dart';
 import 'package:project_atlas/mcp/atlas_mcp_stdio_server.dart';
@@ -45,7 +46,10 @@ void main() {
       });
 
       expect((initialize!['result'] as Map)['protocolVersion'], '2025-06-18');
-      expect((initialize['result'] as Map)['serverInfo'], isA<Map>());
+      expect((initialize['result'] as Map)['serverInfo'], {
+        'name': 'project-atlas',
+        'version': atlasBuildName,
+      });
       expect(initialized, isNull);
       final toolRows = (tools!['result'] as Map)['tools'] as List;
       expect(
@@ -106,5 +110,50 @@ void main() {
         expect(result['content'].toString(), contains('missing_tool'));
       },
     );
+
+    test('rejects invalid envelopes and oversized requests', () async {
+      final wrongVersion = await server.handle({
+        'jsonrpc': '1.0',
+        'id': 5,
+        'method': 'tools/list',
+      });
+      final unknownField = await server.handle({
+        'jsonrpc': '2.0',
+        'id': 6,
+        'method': 'tools/list',
+        'extra': true,
+      });
+      final oversized = await server.handleJson(
+        ' ' * (AtlasMcpJsonRpcServer.maxRequestBytes + 1),
+      );
+
+      expect((wrongVersion!['error'] as Map)['code'], -32600);
+      expect((unknownField!['error'] as Map)['code'], -32600);
+      expect((oversized!['error'] as Map)['code'], -32600);
+    });
+
+    test('executes notifications without emitting responses', () async {
+      final response = await server.handle({
+        'jsonrpc': '2.0',
+        'method': 'tools/call',
+        'params': {
+          'name': 'list_projects',
+          'arguments': {'includeArchived': false},
+        },
+      });
+
+      expect(response, isNull);
+    });
+
+    test('rejects non-object tool arguments as invalid params', () async {
+      final response = await server.handle({
+        'jsonrpc': '2.0',
+        'id': 7,
+        'method': 'tools/call',
+        'params': {'name': 'list_projects', 'arguments': 'all'},
+      });
+
+      expect((response!['error'] as Map)['code'], -32602);
+    });
   });
 }

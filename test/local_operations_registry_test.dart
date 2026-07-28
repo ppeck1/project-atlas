@@ -28,6 +28,15 @@ class _FakePathProvider extends Fake
   Future<String?> getApplicationSupportPath() async => base;
 }
 
+class _FailingLocalProjectRefreshService extends LocalProjectRefreshService {
+  const _FailingLocalProjectRefreshService();
+
+  @override
+  Future<LocalProjectRefreshPlan> buildPlan(String rootPath) async {
+    throw StateError('scheduled refresh fixture failure');
+  }
+}
+
 void main() {
   late Directory tempDir;
   late AppDb db;
@@ -767,6 +776,90 @@ void main() {
         hasLength(1),
       );
       expect(ledgers, isNotEmpty);
+    },
+  );
+
+  test('linked refresh records a structured durable outcome', () async {
+    final result = await state.refreshLinkedLocalProjects(
+      betweenProjects: Duration.zero,
+    );
+
+    expect(result.status, 'succeeded');
+    expect(state.lastLocalProjectRefreshRun?.status, 'succeeded');
+    final persisted =
+        jsonDecode((await db.getMetaString(AppDb.kLocalProjectRefreshLastRun))!)
+            as Map<String, Object?>;
+    expect(persisted['status'], 'succeeded');
+    expect(persisted['result'], isA<Map>());
+  });
+
+  test(
+    'linked refresh persists the local observation required by freshness',
+    () async {
+      final root = _makeOperationsCandidate(tempDir);
+      final runId = await state.runLocalOperationsScan(
+        scanner: LocalOperationsScanner(roots: [tempDir.path], maxDepth: 2),
+      );
+      final observation = (await db.getProjectObservationsForScanRun(
+        runId,
+      )).singleWhere((row) => row.observedPath == root.path);
+      await db.createProject('atlas', 'Project Atlas', DateTime.utc(2026));
+      await state.linkProjectObservation(observation.id, 'atlas');
+      await db.customStatement('DELETE FROM project_observations');
+
+      expect(await state.getLatestLocalProjectObservation('atlas'), isNull);
+
+      final result = await state.refreshLinkedLocalProjects(
+        projectIds: const ['atlas'],
+        betweenProjects: Duration.zero,
+        trigger: 'capsule',
+      );
+      final refreshedObservation = await state.getLatestLocalProjectObservation(
+        'atlas',
+      );
+
+      expect(result.status, 'succeeded');
+      expect(result.considered, 1);
+      expect(refreshedObservation, isNotNull);
+      expect(refreshedObservation!.registryId, isNotNull);
+      expect(refreshedObservation.observedPath, root.path);
+      expect(state.lastLocalProjectRefreshRun?.trigger, 'capsule');
+    },
+  );
+
+  test(
+    'scheduled refresh catches failures and records retry backoff',
+    () async {
+      final root = _makeOperationsCandidate(tempDir);
+      final runId = await state.runLocalOperationsScan(
+        scanner: LocalOperationsScanner(roots: [tempDir.path], maxDepth: 2),
+      );
+      final observation = (await db.getProjectObservationsForScanRun(
+        runId,
+      )).singleWhere((row) => row.observedPath == root.path);
+      await state.acceptProjectObservation(observation.id);
+      final registry = (await db.getProjectRegistry()).single;
+      await state.importProjectRegistryEntryAsProject(
+        registry.id,
+        refresh: false,
+      );
+
+      state.dispose();
+      state = AppState(
+        db,
+        enableBackgroundSummaryRefresh: false,
+        localProjectRefreshInterval: const Duration(milliseconds: 10),
+        localProjectRefreshRetryBase: const Duration(milliseconds: 20),
+        backgroundLocalProjectRefreshService:
+            const _FailingLocalProjectRefreshService(),
+      );
+      final run = await state.runScheduledLocalProjectRefreshNow();
+      expect(run, isNotNull);
+      expect(run.trigger, 'scheduled');
+      expect(run.status, 'partial');
+      expect(run.consecutiveFailures, greaterThanOrEqualTo(1));
+      expect(run.nextAttemptAt, isNotNull);
+      expect(run.nextAttemptAt!.isAfter(run.finishedAt), isTrue);
     },
   );
 

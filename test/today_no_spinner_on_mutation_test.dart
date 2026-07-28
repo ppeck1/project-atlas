@@ -35,7 +35,10 @@ void main() {
           state: state,
           // Use the real app theme so ThemeExtension<AtlasColors> lookups
           // (with `!`) succeed like they do in production.
-          child: MaterialApp(theme: buildAtlasTheme(), home: const TodayScreen()),
+          child: MaterialApp(
+            theme: buildAtlasTheme(),
+            home: const TodayScreen(),
+          ),
         ),
       );
 

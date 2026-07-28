@@ -594,5 +594,24 @@ void main() {
       expect(task.suggestedActor, 'claude');
       expect(task.verificationNeeded, 'smoke');
     });
+
+    test(
+      'records accepted Capsule authority for workload projections',
+      () async {
+        await db.createProject('atlas', 'Atlas', DateTime(2026, 1, 1));
+        final snapshot = await state.getWorkloadSnapshot(
+          filters: const WorkloadFilters(projectId: 'atlas'),
+        );
+        final json = snapshot.toJson();
+        final projection = json['projection'] as Map<String, Object?>;
+
+        expect(
+          projection['authority'],
+          'accepted_capsule_and_operational_records',
+        );
+        expect(snapshot.capsuleRevisionByProject['atlas'], isNotEmpty);
+        expect(snapshot.unrecordedCapsuleProjects, isEmpty);
+      },
+    );
   });
 }

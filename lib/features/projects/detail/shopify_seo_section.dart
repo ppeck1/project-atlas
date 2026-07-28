@@ -16,10 +16,7 @@ import 'project_detail_atoms.dart';
 class ShopifySeoSection extends StatefulWidget {
   final String projectId;
 
-  const ShopifySeoSection({
-    super.key,
-    required this.projectId,
-  });
+  const ShopifySeoSection({super.key, required this.projectId});
 
   @override
   State<ShopifySeoSection> createState() => _ShopifySeoSectionState();

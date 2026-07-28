@@ -27,51 +27,55 @@ Widget _themed(Widget child) {
 void main() {
   group('AtlasLegacyRouteBar', () {
     testWidgets('renders the back arrow icon', (tester) async {
-      await tester.pumpWidget(_themed(
-        const AtlasLegacyRouteBar(path: '/review'),
-      ));
+      await tester.pumpWidget(
+        _themed(const AtlasLegacyRouteBar(path: '/review')),
+      );
       expect(find.byIcon(Icons.arrow_back), findsOneWidget);
     });
 
     testWidgets('shows humanized label for /review', (tester) async {
-      await tester.pumpWidget(_themed(
-        const AtlasLegacyRouteBar(path: '/review'),
-      ));
+      await tester.pumpWidget(
+        _themed(const AtlasLegacyRouteBar(path: '/review')),
+      );
       expect(find.text('Review'), findsOneWidget);
     });
 
     testWidgets('shows humanized label for /export', (tester) async {
-      await tester.pumpWidget(_themed(
-        const AtlasLegacyRouteBar(path: '/export'),
-      ));
+      await tester.pumpWidget(
+        _themed(const AtlasLegacyRouteBar(path: '/export')),
+      );
       expect(find.text('Export'), findsOneWidget);
     });
 
     testWidgets('shows humanized label for /governance', (tester) async {
-      await tester.pumpWidget(_themed(
-        const AtlasLegacyRouteBar(path: '/governance'),
-      ));
+      await tester.pumpWidget(
+        _themed(const AtlasLegacyRouteBar(path: '/governance')),
+      );
       expect(find.text('Governance'), findsOneWidget);
     });
 
     testWidgets('shows humanized label for /log', (tester) async {
-      await tester.pumpWidget(_themed(
-        const AtlasLegacyRouteBar(path: '/log'),
-      ));
+      await tester.pumpWidget(_themed(const AtlasLegacyRouteBar(path: '/log')));
       expect(find.text('Log'), findsOneWidget);
     });
 
+    testWidgets('uses the product label for /operations', (tester) async {
+      await tester.pumpWidget(
+        _themed(const AtlasLegacyRouteBar(path: '/operations')),
+      );
+      expect(find.text('Sources & Health'), findsOneWidget);
+      expect(find.text('Operations'), findsNothing);
+    });
+
     testWidgets('shows "Home" label for /', (tester) async {
-      await tester.pumpWidget(_themed(
-        const AtlasLegacyRouteBar(path: '/'),
-      ));
+      await tester.pumpWidget(_themed(const AtlasLegacyRouteBar(path: '/')));
       expect(find.text('Home'), findsOneWidget);
     });
 
     testWidgets('bar renders at 40 px height', (tester) async {
-      await tester.pumpWidget(_themed(
-        const AtlasLegacyRouteBar(path: '/export'),
-      ));
+      await tester.pumpWidget(
+        _themed(const AtlasLegacyRouteBar(path: '/export')),
+      );
       // The bar is the outermost widget; measure the render size of the bar
       // itself via its key-less type.
       final size = tester.getSize(find.byType(AtlasLegacyRouteBar));

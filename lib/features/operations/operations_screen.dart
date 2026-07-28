@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../db/app_db.dart';
 import '../../services/local_operations_scanner.dart';
+import '../../shared/models/app_state.dart';
 import '../../shared/models/app_state_scope.dart';
 import '../../shared/theme/atlas_colors.dart';
 
@@ -16,7 +17,16 @@ const _text87 = Color(0xDEFFFFFF);
 const _text54 = Color(0x8AFFFFFF);
 
 class OperationsScreen extends StatefulWidget {
-  const OperationsScreen({super.key});
+  final String? initialTab;
+  final String? initialRegistryFilter;
+  final String? initialProjectId;
+
+  const OperationsScreen({
+    super.key,
+    this.initialTab,
+    this.initialRegistryFilter,
+    this.initialProjectId,
+  });
 
   @override
   State<OperationsScreen> createState() => _OperationsScreenState();
@@ -31,7 +41,11 @@ class _OperationsScreenState extends State<OperationsScreen>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 5, vsync: this);
+    _tabs = TabController(
+      length: 5,
+      initialIndex: _operationsTabIndex(widget.initialTab),
+      vsync: this,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_ensureScanFolder());
     });
@@ -77,7 +91,9 @@ class _OperationsScreenState extends State<OperationsScreen>
     try {
       await AppStateScope.of(context).ensureOperationsScansFolder();
     } catch (e) {
-      debugPrint('[Atlas] _ensureScanFolder: ensureOperationsScansFolder failed: $e');
+      debugPrint(
+        '[Atlas] _ensureScanFolder: ensureOperationsScansFolder failed: $e',
+      );
     }
   }
 
@@ -120,7 +136,7 @@ class _OperationsScreenState extends State<OperationsScreen>
     return Scaffold(
       backgroundColor: colors.bg,
       appBar: AppBar(
-        title: const Text('Operations'),
+        title: const Text('Sources & Health'),
         bottom: TabBar(
           controller: _tabs,
           isScrollable: true,
@@ -129,11 +145,11 @@ class _OperationsScreenState extends State<OperationsScreen>
           labelColor: colors.primary,
           unselectedLabelColor: _text54,
           tabs: const [
-            Tab(text: 'Scan Runs'),
-            Tab(text: 'Review Candidates'),
-            Tab(text: 'Project Sources'),
-            Tab(text: 'Project Health'),
-            Tab(text: 'Warnings'),
+            Tab(text: 'Scans'),
+            Tab(text: 'Needs review'),
+            Tab(text: 'Linked sources'),
+            Tab(text: 'Health checks'),
+            Tab(text: 'Issues'),
           ],
         ),
       ),
@@ -150,7 +166,10 @@ class _OperationsScreenState extends State<OperationsScreen>
             onRunScan: _runScan,
           ),
           const _ReviewCandidatesTab(),
-          const _RegistryTab(),
+          _RegistryTab(
+            initialFilter: widget.initialRegistryFilter,
+            initialProjectId: widget.initialProjectId,
+          ),
           const _EnrichmentRunsTab(),
           const _WarningsTab(),
         ],
@@ -1471,7 +1490,9 @@ class _EnrichmentRunTileState extends State<_EnrichmentRunTile> {
             }
           })
           .catchError((Object e) {
-            debugPrint('[Atlas] _loadFindings: getProjectEnrichmentFindingsForRun cache update failed: $e');
+            debugPrint(
+              '[Atlas] _loadFindings: getProjectEnrichmentFindingsForRun cache update failed: $e',
+            );
           }),
     );
     return future;
@@ -2838,17 +2859,28 @@ String _findingGroupActionHint(_EnrichmentFindingGroup group) {
 enum _RegistryFilter { needsAction, linked, ignored, all }
 
 class _RegistryTab extends StatefulWidget {
-  const _RegistryTab();
+  final String? initialFilter;
+  final String? initialProjectId;
+
+  const _RegistryTab({this.initialFilter, this.initialProjectId});
 
   @override
   State<_RegistryTab> createState() => _RegistryTabState();
 }
 
 class _RegistryTabState extends State<_RegistryTab> {
-  _RegistryFilter _filter = _RegistryFilter.needsAction;
+  late _RegistryFilter _filter;
+  String? _projectIdScope;
   bool _refreshingLinked = false;
   Stream<List<ProjectRegistryEntry>>? _registryStream;
   Stream<List<ProjectObservation>>? _observationsStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _filter = _registryFilterFromName(widget.initialFilter);
+    _projectIdScope = _cleanValue(widget.initialProjectId);
+  }
 
   @override
   void didChangeDependencies() {
@@ -2945,20 +2977,37 @@ class _RegistryTabState extends State<_RegistryTab> {
               ))
                 observation.observedPath: observation,
             };
+            final scopedEntries = entries
+                .where(
+                  (entry) =>
+                      _projectIdScope == null ||
+                      entry.atlasProjectId == _projectIdScope,
+                )
+                .toList(growable: false);
             final rows = _sortRegistryRows(
-              entries
+              scopedEntries
                   .where((entry) => _registryMatchesFilter(entry, _filter))
                   .toList(growable: false),
             );
+            final scopeLabel = _projectIdScope == null
+                ? null
+                : scopedEntries.isEmpty
+                ? _projectIdScope
+                : scopedEntries.first.displayName;
             return Column(
               children: [
                 _RegistryQueueToolbar(
                   filter: _filter,
                   visibleCount: rows.length,
+                  projectScopeLabel: scopeLabel,
                   refreshingLinked:
                       _refreshingLinked || state.isLocalProjectRefreshRunning,
+                  lastRun: state.lastLocalProjectRefreshRun,
                   onRefreshLinked: () => _refreshLinkedProjects(context),
                   onFilterChanged: (filter) => setState(() => _filter = filter),
+                  onClearProjectScope: _projectIdScope == null
+                      ? null
+                      : () => setState(() => _projectIdScope = null),
                 ),
                 Divider(height: 1, color: colors.line),
                 Expanded(
@@ -2992,21 +3041,35 @@ class _RegistryTabState extends State<_RegistryTab> {
 class _RegistryQueueToolbar extends StatelessWidget {
   final _RegistryFilter filter;
   final int visibleCount;
+  final String? projectScopeLabel;
   final bool refreshingLinked;
+  final LocalProjectRefreshRunStatus? lastRun;
   final VoidCallback onRefreshLinked;
+  final VoidCallback? onClearProjectScope;
   final ValueChanged<_RegistryFilter> onFilterChanged;
 
   const _RegistryQueueToolbar({
     required this.filter,
     required this.visibleCount,
+    required this.projectScopeLabel,
     required this.refreshingLinked,
+    required this.lastRun,
     required this.onRefreshLinked,
+    required this.onClearProjectScope,
     required this.onFilterChanged,
   });
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).extension<AtlasColors>()!;
+    final run = lastRun;
+    final finished = run?.finishedAt.toLocal();
+    final runLabel = run == null || finished == null
+        ? 'No refresh recorded'
+        : 'Last: ${_refreshStatusLabel(run.status)} '
+              '${finished.month}/${finished.day} '
+              '${finished.hour.toString().padLeft(2, '0')}:'
+              '${finished.minute.toString().padLeft(2, '0')}';
     return Container(
       color: colors.panel,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -3015,6 +3078,19 @@ class _RegistryQueueToolbar extends StatelessWidget {
         runSpacing: 8,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
+          if (projectScopeLabel != null)
+            Chip(
+              key: const Key('registry-project-scope'),
+              avatar: const Icon(Icons.folder_outlined, size: 16),
+              label: Text('Project: $projectScopeLabel'),
+            ),
+          if (onClearProjectScope != null)
+            IconButton(
+              key: const Key('registry-clear-project-scope'),
+              tooltip: 'Show all projects',
+              onPressed: onClearProjectScope,
+              icon: const Icon(Icons.filter_alt_off_outlined),
+            ),
           _FilterChipButton(
             label: 'Needs action',
             selected: filter == _RegistryFilter.needsAction,
@@ -3039,6 +3115,21 @@ class _RegistryQueueToolbar extends StatelessWidget {
             '$visibleCount visible',
             style: const TextStyle(fontSize: 12, color: _text54),
           ),
+          Tooltip(
+            message: run?.nextAttemptAt == null
+                ? runLabel
+                : '$runLabel. Next scheduled attempt: '
+                      '${run!.nextAttemptAt!.toLocal()}',
+            child: Text(
+              runLabel,
+              style: TextStyle(
+                fontSize: 12,
+                color: run?.status == 'failed'
+                    ? const Color(0xFFEF6A6A)
+                    : _text54,
+              ),
+            ),
+          ),
           OutlinedButton.icon(
             onPressed: refreshingLinked ? null : onRefreshLinked,
             icon: refreshingLinked
@@ -3054,6 +3145,14 @@ class _RegistryQueueToolbar extends StatelessWidget {
       ),
     );
   }
+
+  static String _refreshStatusLabel(String status) => switch (status) {
+    'succeeded' => 'successful',
+    'partial' => 'completed with issues',
+    'failed' => 'failed',
+    'already_running' => 'already running',
+    _ => status,
+  };
 }
 
 class _RegistryTile extends StatelessWidget {
@@ -3102,14 +3201,19 @@ class _RegistryTile extends StatelessWidget {
     final projectId = entry.atlasProjectId;
     if (projectId == null || projectId.isEmpty) return;
     try {
-      final result = await AppStateScope.of(
-        context,
-      ).applyLocalProjectRefreshForRegistryEntry(entry.id, projectId);
+      final result = await AppStateScope.of(context).refreshLinkedLocalProjects(
+        projectIds: [projectId],
+        includeSourceDocuments: true,
+        betweenProjects: Duration.zero,
+        trigger: 'manual_source',
+      );
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Refresh applied: ${result.created} created, ${result.updated} updated, ${result.unchanged} unchanged',
+            result.alreadyRunning
+                ? 'Linked source refresh is already running.'
+                : 'Project refresh: ${result.refreshed} refreshed, ${result.skipped} skipped, ${result.failed} failed.',
           ),
         ),
       );
@@ -3839,6 +3943,27 @@ List<ProjectRegistryEntry> _sortRegistryRows(List<ProjectRegistryEntry> rows) {
   return rows;
 }
 
+int _operationsTabIndex(String? value) => switch (value?.trim().toLowerCase()) {
+  'review' || 'needs-review' => 1,
+  'linked' || 'sources' => 2,
+  'health' || 'health-checks' => 3,
+  'issues' || 'warnings' => 4,
+  _ => 0,
+};
+
+_RegistryFilter _registryFilterFromName(String? value) =>
+    switch (value?.trim().toLowerCase()) {
+      'linked' => _RegistryFilter.linked,
+      'ignored' => _RegistryFilter.ignored,
+      'all' => _RegistryFilter.all,
+      _ => _RegistryFilter.needsAction,
+    };
+
+String? _cleanValue(String? value) {
+  final cleaned = value?.trim();
+  return cleaned == null || cleaned.isEmpty ? null : cleaned;
+}
+
 bool _registryMatchesFilter(
   ProjectRegistryEntry entry,
   _RegistryFilter filter,
@@ -3939,7 +4064,9 @@ List<String> _decodeList(String raw) {
     final decoded = jsonDecode(raw);
     if (decoded is List) return decoded.map((item) => '$item').toList();
   } catch (e) {
-    debugPrint('[Atlas] _decodeList (operations_screen): JSON decode failed: $e');
+    debugPrint(
+      '[Atlas] _decodeList (operations_screen): JSON decode failed: $e',
+    );
   }
   return const [];
 }
@@ -3954,7 +4081,9 @@ String _displayName(ProjectObservation observation) {
       if (value.isNotEmpty) return value;
     }
   } catch (e) {
-    debugPrint('[Atlas] _displayName (operations_screen): JSON decode of observation.rawJson failed: $e');
+    debugPrint(
+      '[Atlas] _displayName (operations_screen): JSON decode of observation.rawJson failed: $e',
+    );
   }
   final parts = observation.observedPath.split(RegExp(r'[\\/]'));
   return parts.isEmpty ? observation.observedPath : parts.last;

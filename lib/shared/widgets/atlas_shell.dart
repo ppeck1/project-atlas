@@ -18,6 +18,7 @@ String legacyRouteLabel(String path) {
   // Strip leading slash, take the first path segment.
   final segment = path.replaceFirst('/', '').split('/').first;
   if (segment.isEmpty) return 'Home';
+  if (segment == 'operations') return 'Sources & Health';
   // Replace hyphens/underscores with spaces and title-case each word.
   return segment
       .replaceAll(RegExp(r'[-_]'), ' ')

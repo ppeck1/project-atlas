@@ -1,6 +1,6 @@
 # Capsule Edit Truth v1 acceptance record
 
-Status: **Pending operator decision**
+Status: **Accepted with follow-ups**
 
 Finding: `SPA-20260721-D-02`
 
@@ -23,8 +23,8 @@ follow-ups have been resolved or explicitly dispositioned.
 | Build artifact SHA-256 | Executable: `65671062af7d6dd2e3fb03a4f7ba0556e6f5b0a41f97929f30490c46793a4979`; normal `data/app.so`: `57f60f7a717881c23ac06ac3a4dabc42d88886875fb148c7e383436a27347c2d`; isolated-review `data/app.so`: `65ffb8b96dfbe4dbf7dbd0431dca646f7c868bb2131d8a1b288bc2e6618e4a65` |
 | Review environment | Windows per-user deployment plus a separate exact-main build compiled for the disposable copied database |
 | Review started at | `2026-07-24` |
-| Review completed at | Pending |
-| Reviewer/operator | Codex technical verification; owner decision Pending |
+| Review completed at | `2026-07-27T07:23:17-04:00` |
+| Reviewer/operator | Codex technical verification; owner decision recorded |
 
 Any code, schema, or acceptance-sensitive documentation change after the
 recorded commit requires either a fresh review baseline or an explicit,
@@ -34,18 +34,18 @@ recorded determination that the change cannot affect this decision.
 
 Select exactly one final state after completing this record:
 
-- [x] **Pending** — no formal acceptance decision has been made.
+- [ ] **Pending** — no formal acceptance decision has been made.
 - [ ] **Accepted**
-- [ ] **Accepted with follow-ups**
+- [x] **Accepted with follow-ups**
 - [ ] **Rejected**
 
 | Decision field | Recorded value |
 |---|---|
-| Final state | Pending |
-| Decided by | Pending |
-| Decision timestamp | Pending |
-| Rationale | Pending |
-| Blocking exceptions accepted by | Not applicable while Pending |
+| Final state | Accepted with follow-ups |
+| Decided by | Owner |
+| Decision timestamp | `2026-07-27T07:23:17-04:00` |
+| Rationale | The owner accepted Capsule Edit Truth v1 after the recorded current-main technical proof. The isolated-fixture manual UI checklist was not rerun in this session and remains a tracked release follow-up. |
+| Blocking exceptions accepted by | Owner; no data-loss, ledger-integrity, stale-write, migration, privacy, or acceptance-boundary defect was identified in the recorded proof. |
 
 ## Technical acceptance checklist
 
@@ -137,7 +137,11 @@ database. Leave every item unchecked until directly observed.
 - [ ] No unexpected error, truncation, privacy disclosure, or UI-blocking
       operation was observed.
 
-Manual review notes: Pending.
+Manual review notes: The live per-user installation was opened on 2026-07-27
+only to confirm normal launch and workspace navigation. It was not used for
+write scenarios and does not substitute for the isolated copied-database
+checklist. The owner accepted the feature with the checklist retained as
+`WP6-FU-01` below.
 
 ## Verification execution record
 
@@ -167,7 +171,7 @@ explained.
 |---|---|---:|---|---|
 | `SPA-20260721-D-01` | Current-schema documentation and runtime must agree and pass the drift check. | Yes | Codex | Closed by PR #59 and exact-main run `30137758036`. |
 | `SPA-20260721-D-03` | Deterministic/current migration proof must demonstrate schema-27 preservation and integrity guards. | Yes | Codex | Closed by PR #59 and exact-main run `30137758036`. |
-| Pending | Record any issue discovered during automated, copied-database, or manual review. | Pending | Pending | Pending |
+| `WP6-FU-01` | Complete and record the isolated copied-database manual UI checklist without exposing private data. | No; retained owner-approved release follow-up | Owner + Codex | Required before the next truth- or schema-affecting release; no blocking defect was identified in the current technical proof. |
 
 For **Accepted with follow-ups**, each non-blocking follow-up must have a stable
 ID, owner, target, rationale for non-blocking disposition, and verification
@@ -176,10 +180,10 @@ human-acceptance-boundary, migration, or privacy defect is blocking.
 
 ## Closure actions after a decision
 
-These actions are intentionally deferred while the decision is Pending:
+The owner decision is recorded. Complete the retained follow-up before the
+next truth- or schema-affecting release:
 
-1. Replace the work-order and product-plan Pending references with the recorded
-   final decision.
+1. Complete and record `WP6-FU-01` against an isolated copied database.
 2. Update stale schema references only with verified schema-27 evidence.
 3. Record the owner, decision, commit/PR, and evidence in the follow-up matrix.
 4. Mark `SPA-20260721-D-02` Verified only after proof passes on current `main`.

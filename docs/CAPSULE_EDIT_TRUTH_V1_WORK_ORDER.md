@@ -1,6 +1,6 @@
 # Capsule Edit Truth v1 work order
 
-Status: Current-build acceptance verification on 2026-07-24
+Status: Accepted with follow-ups on 2026-07-27
 
 The original implementation introduced schema 24. The canonical current
 runtime schema is recorded in [`DATA_MODEL.md`](DATA_MODEL.md), and the formal
@@ -91,8 +91,10 @@ flutter test
 python -m unittest discover -s tools -p "test_*.py"
 ```
 
-The Windows release build and isolated-database launch remain the final review
-gate. Do not upgrade the live database while an older Atlas process is open.
+The Windows release build and isolated-database launch passed. The owner
+accepted the feature with `WP6-FU-01` retained for the isolated copied-database
+manual UI checklist before the next truth- or schema-affecting release. Do not
+upgrade the live database while an older Atlas process is open.
 
 ## Implementation status
 

@@ -12,6 +12,200 @@ const defaultRuntimeManifestPath = r'.local\runtime_manifest.yaml';
 const defaultProjectProtocolPath = r'.local\project_protocol';
 const defaultCapsulePythonPath = 'python';
 
+enum RuntimeReadinessPolicy { all, any }
+
+String buildWindowsRuntimeLaunchWrapper() => r'''
+$ErrorActionPreference = 'Stop'
+function Decode-AtlasValue([string]$value) {
+  if ([string]::IsNullOrEmpty($value)) { return '' }
+  return [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($value))
+}
+$atlasCommand = Decode-AtlasValue $env:ATLAS_RUNTIME_COMMAND_B64
+$atlasWorkingDirectory = Decode-AtlasValue $env:ATLAS_RUNTIME_WORKDIR_B64
+Remove-Item Env:ATLAS_RUNTIME_COMMAND_B64 -ErrorAction SilentlyContinue
+Remove-Item Env:ATLAS_RUNTIME_WORKDIR_B64 -ErrorAction SilentlyContinue
+if (-not [string]::IsNullOrWhiteSpace($atlasWorkingDirectory)) {
+  Set-Location -LiteralPath $atlasWorkingDirectory
+}
+Invoke-Expression $atlasCommand
+''';
+
+bool runtimeReadinessPasses(
+  RuntimeReadinessPolicy policy, {
+  required Iterable<bool> healthChecks,
+  required Iterable<bool> portChecks,
+}) {
+  final checks = [...healthChecks, ...portChecks];
+  if (checks.isEmpty) return true;
+  return policy == RuntimeReadinessPolicy.all
+      ? checks.every((check) => check)
+      : checks.any((check) => check);
+}
+
+bool isAcceptedRuntimeHealthStatus(
+  int statusCode, {
+  Set<int>? acceptedStatusCodes,
+}) =>
+    acceptedStatusCodes?.contains(statusCode) ??
+    (statusCode >= 200 && statusCode < 400);
+
+class RuntimeProcessResult {
+  final int exitCode;
+  final String stdout;
+  final String stderr;
+  final bool timedOut;
+  final bool? terminationSucceeded;
+
+  const RuntimeProcessResult({
+    required this.exitCode,
+    required this.stdout,
+    required this.stderr,
+    required this.timedOut,
+    this.terminationSucceeded,
+  });
+}
+
+/// Runs one runtime command with bounded, redacted retained output.
+class RuntimeProcessRunner {
+  static const defaultOutputByteLimit = 16 * 1024;
+  static const _terminationGrace = Duration(seconds: 5);
+
+  final int outputByteLimit;
+
+  const RuntimeProcessRunner({this.outputByteLimit = defaultOutputByteLimit})
+    : assert(outputByteLimit > 0);
+
+  Future<RuntimeProcessResult> run({
+    required String executable,
+    required List<String> arguments,
+    required String? workingDirectory,
+    required Duration timeout,
+  }) async {
+    final process = await Process.start(
+      executable,
+      arguments,
+      workingDirectory: workingDirectory,
+    );
+    final stdout = _BoundedOutputBuffer(outputByteLimit);
+    final stderr = _BoundedOutputBuffer(outputByteLimit);
+    final stdoutDone = _capture(process.stdout, stdout);
+    final stderrDone = _capture(process.stderr, stderr);
+
+    try {
+      final exitCode = await process.exitCode.timeout(timeout);
+      await _waitForOutput(stdoutDone, stderrDone);
+      return RuntimeProcessResult(
+        exitCode: exitCode,
+        stdout: stdout.render(),
+        stderr: stderr.render(),
+        timedOut: false,
+      );
+    } on TimeoutException {
+      String? terminationError;
+      try {
+        await _terminateProcessTree(process);
+      } catch (error) {
+        terminationError = error.toString();
+      }
+      var terminationSucceeded = terminationError == null;
+      try {
+        await process.exitCode.timeout(_terminationGrace);
+      } on TimeoutException {
+        terminationSucceeded = false;
+        terminationError ??=
+            'PID ${process.pid} did not exit after termination.';
+      }
+      await _waitForOutput(stdoutDone, stderrDone);
+      return RuntimeProcessResult(
+        exitCode: 124,
+        stdout: stdout.render(),
+        stderr: [
+          stderr.render(),
+          'Command timed out after ${timeout.inMilliseconds}ms.',
+          if (terminationError != null)
+            'Process-tree termination error: $terminationError',
+        ].where((line) => line.isNotEmpty).join('\n'),
+        timedOut: true,
+        terminationSucceeded: terminationSucceeded,
+      );
+    }
+  }
+
+  Future<void> _capture(Stream<List<int>> stream, _BoundedOutputBuffer buffer) {
+    final completed = Completer<void>();
+    stream.listen(
+      buffer.add,
+      onError: (Object error, StackTrace stackTrace) {
+        buffer.add(utf8.encode('Output stream error: $error'));
+      },
+      onDone: completed.complete,
+      cancelOnError: false,
+    );
+    return completed.future;
+  }
+
+  Future<void> _waitForOutput(Future<void> stdout, Future<void> stderr) =>
+      Future.wait([
+        stdout,
+        stderr,
+      ]).timeout(_terminationGrace, onTimeout: () => const <void>[]);
+
+  Future<void> _terminateProcessTree(Process process) async {
+    if (Platform.isWindows) {
+      final result = await Process.run('taskkill.exe', [
+        '/PID',
+        '${process.pid}',
+        '/T',
+        '/F',
+      ]).timeout(_terminationGrace);
+      if (result.exitCode != 0) {
+        throw StateError(
+          'taskkill failed for PID ${process.pid}: ${_trimOutput('${result.stderr}')}',
+        );
+      }
+      return;
+    }
+    if (!process.kill(ProcessSignal.sigkill)) {
+      throw StateError('Could not terminate PID ${process.pid}.');
+    }
+  }
+}
+
+class _BoundedOutputBuffer {
+  final Uint8List _bytes;
+  var _start = 0;
+  var _length = 0;
+  var _truncated = false;
+
+  _BoundedOutputBuffer(int limit) : _bytes = Uint8List(limit);
+
+  void add(List<int> chunk) {
+    for (final byte in chunk) {
+      if (_length < _bytes.length) {
+        _bytes[(_start + _length) % _bytes.length] = byte;
+        _length += 1;
+      } else {
+        _bytes[_start] = byte;
+        _start = (_start + 1) % _bytes.length;
+        _truncated = true;
+      }
+    }
+  }
+
+  String render() {
+    final ordered = Uint8List(_length);
+    for (var index = 0; index < _length; index += 1) {
+      ordered[index] = _bytes[(_start + index) % _bytes.length];
+    }
+    final output = _trimOutput(
+      redactRuntimeOutput(utf8.decode(ordered, allowMalformed: true)),
+    );
+    return _truncated
+        ? '$output\n[output truncated at ${_bytes.length} bytes]'
+        : output;
+  }
+}
+
 class RuntimeUrl {
   final String label;
   final String url;
@@ -295,10 +489,16 @@ class RuntimeManifestImporter {
 class ProjectRuntimeService {
   final AppDb db;
   final String pythonPath;
+  final RuntimeProcessRunner processRunner;
+  final RuntimeReadinessPolicy readinessPolicy;
+  final Set<int>? acceptedHealthStatusCodes;
 
   const ProjectRuntimeService({
     required this.db,
     this.pythonPath = defaultCapsulePythonPath,
+    this.processRunner = const RuntimeProcessRunner(),
+    this.readinessPolicy = RuntimeReadinessPolicy.all,
+    this.acceptedHealthStatusCodes,
   });
 
   Future<ProjectRuntimeRun> runLaunch(ProjectRuntimeProfile profile) async {
@@ -402,6 +602,40 @@ class ProjectRuntimeService {
       errorText: result.stderr,
       capsuleStatus: capsule.status,
       capsuleOutputText: capsule.output,
+      metadataJson: result.timedOut
+          ? jsonEncode({
+              'timedOut': true,
+              'terminationSucceeded': result.terminationSucceeded,
+            })
+          : null,
+    );
+  }
+
+  Future<ProjectRuntimeRun> runStop(ProjectRuntimeProfile profile) async {
+    final command = _requireCommand(profile.stopCommand, 'Stop command');
+    final run = await db.startProjectRuntimeRun(
+      profileId: profile.id,
+      projectId: profile.projectId,
+      action: 'stop',
+      command: command,
+    );
+    final result = await _runShellCommand(
+      command,
+      workingDirectory: _workingDirectory(profile),
+      timeout: const Duration(minutes: 2),
+    );
+    return db.finishProjectRuntimeRun(
+      id: run.id,
+      status: result.exitCode == 0 ? 'stopped' : 'failed',
+      exitCode: result.exitCode,
+      outputText: result.stdout,
+      errorText: result.stderr,
+      metadataJson: result.timedOut
+          ? jsonEncode({
+              'timedOut': true,
+              'terminationSucceeded': result.terminationSucceeded,
+            })
+          : null,
     );
   }
 
@@ -456,14 +690,16 @@ class ProjectRuntimeService {
       p.join(Directory.systemTemp.path, 'project_atlas_runtime'),
     );
     await scriptDir.create(recursive: true);
+    await _cleanupRuntimeLaunchWrappers(scriptDir);
+    await _restrictWindowsPath(scriptDir, directory: true);
     final scriptFile = File(
       p.join(scriptDir.path, '${_safeFileStem(runId)}.ps1'),
     );
-    await scriptFile.writeAsString('''
-\$ErrorActionPreference = 'Stop'
-${workingDirectory == null ? '' : 'Set-Location -LiteralPath ${_psQuote(workingDirectory)}'}
-$command
-''');
+    await scriptFile.writeAsString(
+      buildWindowsRuntimeLaunchWrapper(),
+      flush: true,
+    );
+    await _restrictWindowsPath(scriptFile);
 
     final argumentList = [
       '-NoExit',
@@ -478,13 +714,17 @@ $command
 \$process = Start-Process -FilePath 'powershell.exe' -ArgumentList @($argumentList) -WindowStyle Normal -PassThru${workingDirectory == null ? '' : ' -WorkingDirectory ${_psQuote(workingDirectory)}'}
 Write-Output \$process.Id
 ''';
-    final result = await Process.run('powershell.exe', [
-      '-NoProfile',
-      '-ExecutionPolicy',
-      'Bypass',
-      '-Command',
-      startScript,
-    ], workingDirectory: workingDirectory).timeout(const Duration(seconds: 15));
+    final result = await Process.run(
+      'powershell.exe',
+      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', startScript],
+      workingDirectory: workingDirectory,
+      environment: {
+        'ATLAS_RUNTIME_COMMAND_B64': base64Encode(utf8.encode(command)),
+        'ATLAS_RUNTIME_WORKDIR_B64': base64Encode(
+          utf8.encode(workingDirectory ?? ''),
+        ),
+      },
+    ).timeout(const Duration(seconds: 15));
     final output = _trimOutput('${result.stdout}');
     final error = _trimOutput('${result.stderr}');
     final pid = int.tryParse(output.split(RegExp(r'\s+')).last.trim());
@@ -501,6 +741,44 @@ Write-Output \$process.Id
     );
   }
 
+  Future<void> _cleanupRuntimeLaunchWrappers(Directory directory) async {
+    final cutoff = DateTime.now().subtract(const Duration(hours: 24));
+    var inspected = 0;
+    await for (final entity in directory.list(followLinks: false)) {
+      if (inspected >= 512) break;
+      inspected += 1;
+      if (entity is! File || p.extension(entity.path).toLowerCase() != '.ps1') {
+        continue;
+      }
+      try {
+        final modified = await entity.lastModified();
+        if (modified.isBefore(cutoff)) await entity.delete();
+      } catch (_) {
+        // Retention cleanup is best effort; launch security does not depend on it.
+      }
+    }
+  }
+
+  Future<void> _restrictWindowsPath(
+    FileSystemEntity entity, {
+    bool directory = false,
+  }) async {
+    final user = Platform.environment['USERNAME']?.trim();
+    if (user == null || user.isEmpty) {
+      throw StateError('Cannot secure runtime wrapper without USERNAME.');
+    }
+    final permission = directory ? '(OI)(CI)F' : 'F';
+    final result = await Process.run('icacls.exe', [
+      entity.path,
+      '/inheritance:r',
+      '/grant:r',
+      '$user:$permission',
+    ]).timeout(const Duration(seconds: 10));
+    if (result.exitCode != 0) {
+      throw StateError('Failed to restrict runtime wrapper permissions.');
+    }
+  }
+
   Future<_ReadinessResult> _waitForReadiness(
     ProjectRuntimeProfile profile, {
     Duration timeout = const Duration(seconds: 90),
@@ -514,33 +792,37 @@ Write-Output \$process.Id
     final deadline = DateTime.now().add(timeout);
     var lastMessage = 'Readiness checks did not complete.';
     while (DateTime.now().isBefore(deadline)) {
-      if (healthUrls.isNotEmpty) {
-        final failed = <String>[];
-        for (final url in healthUrls) {
-          if (!await _probeUrl(url)) failed.add(url);
-        }
-        if (failed.isEmpty) {
-          return _ReadinessResult(
-            checked: true,
-            ready: true,
-            message: 'Readiness confirmed: ${healthUrls.join(', ')}',
-          );
-        }
-        lastMessage = 'Waiting for health checks: ${failed.join(', ')}';
-      } else {
-        final failed = <int>[];
-        for (final port in ports) {
-          if (!await _probeTcpPort(port)) failed.add(port);
-        }
-        if (failed.isEmpty) {
-          return _ReadinessResult(
-            checked: true,
-            ready: true,
-            message: 'Readiness confirmed: ports ${ports.join(', ')}',
-          );
-        }
-        lastMessage = 'Waiting for ports: ${failed.join(', ')}';
+      final healthChecks = <bool>[];
+      final failedHealthUrls = <String>[];
+      for (final url in healthUrls) {
+        final passed = await _probeUrl(url);
+        healthChecks.add(passed);
+        if (!passed) failedHealthUrls.add(url);
       }
+      final portChecks = <bool>[];
+      final failedPorts = <int>[];
+      for (final port in ports) {
+        final passed = await _probeTcpPort(port);
+        portChecks.add(passed);
+        if (!passed) failedPorts.add(port);
+      }
+      if (runtimeReadinessPasses(
+        readinessPolicy,
+        healthChecks: healthChecks,
+        portChecks: portChecks,
+      )) {
+        return _ReadinessResult(
+          checked: true,
+          ready: true,
+          message:
+              'Readiness confirmed (${readinessPolicy.name}): '
+              '${healthUrls.length} health URL(s), ${ports.length} port(s).',
+        );
+      }
+      lastMessage =
+          'Waiting for readiness (${readinessPolicy.name}): '
+          '${failedHealthUrls.isEmpty ? 'health URLs ready' : 'health URLs: ${failedHealthUrls.join(', ')}'}; '
+          '${failedPorts.isEmpty ? 'ports ready' : 'ports: ${failedPorts.join(', ')}'}.';
       await Future<void>.delayed(const Duration(seconds: 2));
     }
     return _ReadinessResult(
@@ -562,9 +844,14 @@ Write-Output \$process.Id
         const Duration(seconds: 2),
       );
       await response.drain<void>();
-      return response.statusCode >= 200 && response.statusCode < 500;
+      return isAcceptedRuntimeHealthStatus(
+        response.statusCode,
+        acceptedStatusCodes: acceptedHealthStatusCodes,
+      );
     } catch (e) {
-      debugPrint('[Atlas] ProjectRuntimeService._probeUrl: health check for URL failed (not yet ready): $e');
+      debugPrint(
+        '[Atlas] ProjectRuntimeService._probeUrl: health check for URL failed (not yet ready): $e',
+      );
       return false;
     } finally {
       client.close(force: true);
@@ -581,7 +868,9 @@ Write-Output \$process.Id
       await socket.close();
       return true;
     } catch (e) {
-      debugPrint('[Atlas] ProjectRuntimeService._probeTcpPort: port $port not yet open: $e');
+      debugPrint(
+        '[Atlas] ProjectRuntimeService._probeTcpPort: port $port not yet open: $e',
+      );
       return false;
     }
   }
@@ -658,24 +947,26 @@ Write-Output \$process.Id
   }) async {
     final shell = _shellCommand(command);
     try {
-      final result = await Process.run(
-        shell.executable,
-        shell.args,
+      final result = await processRunner.run(
+        executable: shell.executable,
+        arguments: shell.args,
         workingDirectory: workingDirectory,
-      ).timeout(timeout);
+        timeout: timeout,
+      );
       return _ShellResult(
         exitCode: result.exitCode,
-        stdout: _trimOutput('${result.stdout}'),
-        stderr: _trimOutput('${result.stderr}'),
-      );
-    } on TimeoutException {
-      return const _ShellResult(
-        exitCode: 124,
-        stdout: '',
-        stderr: 'Command timed out.',
+        stdout: result.stdout,
+        stderr: result.stderr,
+        timedOut: result.timedOut,
+        terminationSucceeded: result.terminationSucceeded,
       );
     } catch (error) {
-      return _ShellResult(exitCode: 1, stdout: '', stderr: error.toString());
+      return _ShellResult(
+        exitCode: 1,
+        stdout: '',
+        stderr: error.toString(),
+        timedOut: false,
+      );
     }
   }
 
@@ -716,7 +1007,9 @@ Write-Output \$process.Id
         return decoded['doctor_result'] as String;
       }
     } catch (e) {
-      debugPrint('[Atlas] ProjectRuntimeService._doctorStatus: JSON decode of capsule doctor output failed: $e');
+      debugPrint(
+        '[Atlas] ProjectRuntimeService._doctorStatus: JSON decode of capsule doctor output failed: $e',
+      );
     }
     return exitCode == 0 ? 'healthy' : 'not_ready';
   }
@@ -733,11 +1026,15 @@ class _ShellResult {
   final int exitCode;
   final String stdout;
   final String stderr;
+  final bool timedOut;
+  final bool? terminationSucceeded;
 
   const _ShellResult({
     required this.exitCode,
     required this.stdout,
     required this.stderr,
+    required this.timedOut,
+    this.terminationSucceeded,
   });
 }
 
@@ -798,7 +1095,9 @@ List<String> decodeStringList(String? rawJson) {
         if (_blankToNull(item?.toString()) != null) item.toString().trim(),
     ];
   } catch (e) {
-    debugPrint('[Atlas] decodeStringList (project_runtime_service): JSON decode failed: $e');
+    debugPrint(
+      '[Atlas] decodeStringList (project_runtime_service): JSON decode failed: $e',
+    );
     return const [];
   }
 }
@@ -820,7 +1119,9 @@ List<RuntimeUrl> decodeRuntimeUrls(String? rawJson) {
         if (RuntimeUrl.fromJson(item) != null) RuntimeUrl.fromJson(item)!,
     ];
   } catch (e) {
-    debugPrint('[Atlas] decodeRuntimeUrls (project_runtime_service): JSON decode failed: $e');
+    debugPrint(
+      '[Atlas] decodeRuntimeUrls (project_runtime_service): JSON decode failed: $e',
+    );
     return const [];
   }
 }
@@ -849,6 +1150,32 @@ String _trimOutput(String value, {int maxChars = 12000}) {
   final clean = value.replaceAll('\u0000', '').trimRight();
   if (clean.length <= maxChars) return clean;
   return '${clean.substring(clean.length - maxChars)}\n[output truncated]';
+}
+
+String redactRuntimeOutput(String value) {
+  var redacted = value.replaceAllMapped(
+    RegExp(
+      r'(password|passwd|secret|token|api[_-]?key)\b(\s*[:=]\s*)([^\s,;]+)',
+      caseSensitive: false,
+      multiLine: true,
+    ),
+    (match) => '${match.group(1)}${match.group(2)}[REDACTED]',
+  );
+  redacted = redacted.replaceAllMapped(
+    RegExp(
+      r'(authorization\s*:\s*)[^\r\n]+',
+      caseSensitive: false,
+      multiLine: true,
+    ),
+    (match) => '${match.group(1)}[REDACTED]',
+  );
+  return redacted.replaceAllMapped(
+    RegExp(
+      r'([a-z][a-z0-9+.-]*://)[^/\s:@]+(?::[^@\s/]*)?@',
+      caseSensitive: false,
+    ),
+    (match) => '${match.group(1)}[REDACTED]@',
+  );
 }
 
 String? _blankToNull(String? value) {

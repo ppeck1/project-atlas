@@ -491,6 +491,8 @@ class WorkloadSnapshot {
   final Map<String, int> tasksByOrigin;
   final int staleTasks;
   final int demotedImportedChecklistTasks;
+  final Map<String, String> capsuleRevisionByProject;
+  final Set<String> unrecordedCapsuleProjects;
 
   const WorkloadSnapshot({
     required this.generatedAt,
@@ -509,7 +511,33 @@ class WorkloadSnapshot {
     required this.tasksByOrigin,
     required this.staleTasks,
     required this.demotedImportedChecklistTasks,
+    this.capsuleRevisionByProject = const {},
+    this.unrecordedCapsuleProjects = const {},
   });
+
+  WorkloadSnapshot withCapsuleProjection({
+    required Map<String, String> capsuleRevisionByProject,
+    required Set<String> unrecordedCapsuleProjects,
+  }) => WorkloadSnapshot(
+    generatedAt: generatedAt,
+    filters: filters,
+    cards: cards,
+    suggestedNextItems: suggestedNextItems,
+    planningCandidateItems: planningCandidateItems,
+    reviewNeededItems: reviewNeededItems,
+    revalidationItems: revalidationItems,
+    suggestedNextTotal: suggestedNextTotal,
+    reviewNeededTotal: reviewNeededTotal,
+    revalidationTotal: revalidationTotal,
+    countsByGroup: countsByGroup,
+    tasksByActor: tasksByActor,
+    tasksByRisk: tasksByRisk,
+    tasksByOrigin: tasksByOrigin,
+    staleTasks: staleTasks,
+    demotedImportedChecklistTasks: demotedImportedChecklistTasks,
+    capsuleRevisionByProject: Map.unmodifiable(capsuleRevisionByProject),
+    unrecordedCapsuleProjects: Set.unmodifiable(unrecordedCapsuleProjects),
+  );
 
   int get readyTasks => countsByGroup['ready'] ?? 0;
   int get blockedTasks => countsByGroup['blocked'] ?? 0;
@@ -526,6 +554,11 @@ class WorkloadSnapshot {
     'schema': 'atlas.workload_snapshot.v1',
     'generatedAt': generatedAt.toIso8601String(),
     'filters': filters.toJson(),
+    'projection': {
+      'authority': 'accepted_capsule_and_operational_records',
+      'capsuleRevisionByProject': capsuleRevisionByProject,
+      'unrecordedCapsuleProjects': unrecordedCapsuleProjects.toList()..sort(),
+    },
     'counts': {
       'total': cards.length,
       'ready': readyTasks,

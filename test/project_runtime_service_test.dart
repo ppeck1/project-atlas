@@ -20,6 +20,140 @@ void main() {
     }
   });
 
+  test('Windows launch wrapper contains no inline command data', () {
+    const sensitiveCommand =
+        r"$env:API_TOKEN='top-secret'; ./server.ps1 -Password hunter2";
+    final wrapper = buildWindowsRuntimeLaunchWrapper();
+
+    expect(wrapper, isNot(contains(sensitiveCommand)));
+    expect(wrapper, isNot(contains('top-secret')));
+    expect(wrapper, contains('ATLAS_RUNTIME_COMMAND_B64'));
+    expect(wrapper, contains('Remove-Item Env:ATLAS_RUNTIME_COMMAND_B64'));
+  });
+
+  test('runtime process runner bounds and redacts retained output', () async {
+    const runner = RuntimeProcessRunner(outputByteLimit: 64);
+    final result = await runner.run(
+      executable: Platform.isWindows ? 'powershell.exe' : '/bin/sh',
+      arguments: Platform.isWindows
+          ? const [
+              '-NoProfile',
+              '-Command',
+              "[Console]::Out.Write('x' * 128); Write-Output 'token=top-secret'",
+            ]
+          : const [
+              '-lc',
+              "printf '%*s' 128 '' | tr ' ' x; printf '\\ntoken=top-secret\\n'",
+            ],
+      workingDirectory: tempDir.path,
+      timeout: const Duration(seconds: 5),
+    );
+
+    expect(result.exitCode, 0);
+    expect(result.stdout, contains('[output truncated at 64 bytes]'));
+    expect(result.stdout, contains('token=[REDACTED]'));
+    expect(result.stdout, isNot(contains('top-secret')));
+  });
+
+  test('runtime output redaction removes common credential forms', () {
+    final redacted = redactRuntimeOutput('''
+password=plain-text-password
+Authorization: Bearer bearer-token
+https://operator:url-password@example.test/health
+''');
+
+    expect(redacted, contains('password=[REDACTED]'));
+    expect(redacted, contains('Authorization: [REDACTED]'));
+    expect(redacted, contains('https://[REDACTED]@example.test/health'));
+    expect(redacted, isNot(contains('plain-text-password')));
+    expect(redacted, isNot(contains('bearer-token')));
+    expect(redacted, isNot(contains('url-password')));
+  });
+
+  test('runtime readiness combines both signal types using its policy', () {
+    expect(
+      runtimeReadinessPasses(
+        RuntimeReadinessPolicy.all,
+        healthChecks: [true],
+        portChecks: [false],
+      ),
+      isFalse,
+    );
+    expect(
+      runtimeReadinessPasses(
+        RuntimeReadinessPolicy.any,
+        healthChecks: [true],
+        portChecks: [false],
+      ),
+      isTrue,
+    );
+  });
+
+  test('runtime health status defaults to 200 through 399', () {
+    expect(isAcceptedRuntimeHealthStatus(200), isTrue);
+    expect(isAcceptedRuntimeHealthStatus(399), isTrue);
+    expect(isAcceptedRuntimeHealthStatus(400), isFalse);
+    expect(
+      isAcceptedRuntimeHealthStatus(418, acceptedStatusCodes: {200, 418}),
+      isTrue,
+    );
+  });
+
+  test(
+    'runtime process runner reports timeout after terminating the command',
+    () async {
+      const runner = RuntimeProcessRunner();
+      final result = await runner.run(
+        executable: Platform.isWindows ? 'powershell.exe' : '/bin/sh',
+        arguments: Platform.isWindows
+            ? const ['-NoProfile', '-Command', 'Start-Sleep -Seconds 30']
+            : const ['-lc', 'exec sleep 30'],
+        workingDirectory: tempDir.path,
+        timeout: const Duration(milliseconds: 150),
+      );
+
+      expect(result.timedOut, isTrue);
+      expect(result.exitCode, 124);
+      expect(result.terminationSucceeded, isTrue);
+      expect(result.stderr, contains('Command timed out after 150ms.'));
+    },
+  );
+
+  test(
+    'runtime process runner terminates a Windows command process tree',
+    () async {
+      if (!Platform.isWindows) return;
+
+      final childPidFile = File(p.join(tempDir.path, 'child_pid.txt'));
+      final escapedPidPath = childPidFile.path.replaceAll("'", "''");
+      const runner = RuntimeProcessRunner();
+      final result = await runner.run(
+        executable: 'powershell.exe',
+        arguments: [
+          '-NoProfile',
+          '-Command',
+          '''
+\$child = Start-Process -FilePath powershell.exe -ArgumentList @('-NoProfile', '-Command', 'Start-Sleep -Seconds 30') -PassThru
+[System.IO.File]::WriteAllText('$escapedPidPath', \$child.Id)
+Start-Sleep -Seconds 30
+''',
+        ],
+        workingDirectory: tempDir.path,
+        timeout: const Duration(seconds: 2),
+      );
+
+      expect(result.timedOut, isTrue);
+      expect(result.terminationSucceeded, isTrue);
+      expect(await childPidFile.exists(), isTrue);
+      final childPid = int.parse((await childPidFile.readAsString()).trim());
+      expect(
+        Process.killPid(childPid),
+        isFalse,
+        reason: 'The timeout must terminate the spawned child process too.',
+      );
+    },
+  );
+
   test('imports a matching runtime manifest app as a profile draft', () async {
     final yamlPath = p.join(tempDir.path, 'runtime_manifest.yaml');
     File(yamlPath).writeAsStringSync(r'''
@@ -103,6 +237,74 @@ apps:
     expect(saved.autostart, isTrue);
     expect(saved.capsuleProfile, 'software_project');
   });
+
+  test('runtime stop command records a stopped run', () async {
+    final db = AppDb.withExecutor(NativeDatabase.memory());
+    addTearDown(db.close);
+    await db.createProject('atlas', 'Project Atlas', DateTime(2026, 7, 2));
+    final profile = await db.saveProjectRuntimeProfile(
+      projectId: 'atlas',
+      enabled: true,
+      workingDirectory: tempDir.path,
+      launchCommand: null,
+      stopCommand: Platform.isWindows ? 'exit 0' : 'exit 0',
+      testCommandsJson: '[]',
+      portsJson: '[]',
+      urlsJson: '[]',
+      healthUrlsJson: '[]',
+      notes: null,
+      autostart: false,
+      capsuleEnabled: false,
+      capsuleMode: 'off',
+      capsuleSourcePath: null,
+      capsuleProfile: null,
+    );
+
+    final run = await ProjectRuntimeService(db: db).runStop(profile);
+
+    expect(run.action, 'stop');
+    expect(run.status, 'stopped');
+    expect(run.exitCode, 0);
+  });
+
+  test(
+    'autostart query selects only enabled profiles with launch commands',
+    () async {
+      final db = AppDb.withExecutor(NativeDatabase.memory());
+      addTearDown(db.close);
+      final createdAt = DateTime(2026, 7, 2);
+      await db.createProject('eligible', 'Eligible', createdAt);
+      await db.createProject('disabled', 'Disabled', createdAt);
+      await db.createProject('missing', 'Missing command', createdAt);
+      for (final entry in [
+        ('eligible', true, true, 'exit 0'),
+        ('disabled', false, true, 'exit 0'),
+        ('missing', true, true, null),
+      ]) {
+        await db.saveProjectRuntimeProfile(
+          projectId: entry.$1,
+          enabled: entry.$2,
+          workingDirectory: tempDir.path,
+          launchCommand: entry.$4,
+          stopCommand: null,
+          testCommandsJson: '[]',
+          portsJson: '[]',
+          urlsJson: '[]',
+          healthUrlsJson: '[]',
+          notes: null,
+          autostart: entry.$3,
+          capsuleEnabled: false,
+          capsuleMode: 'off',
+          capsuleSourcePath: null,
+          capsuleProfile: null,
+        );
+      }
+
+      final profiles = await db.getAutostartProjectRuntimeProfiles();
+
+      expect(profiles.map((profile) => profile.projectId), ['eligible']);
+    },
+  );
 
   test('AppState saves and loads runtime default settings', () async {
     final db = AppDb.withExecutor(NativeDatabase.memory());

@@ -2307,6 +2307,7 @@ class _RuntimeProjectActions extends StatefulWidget {
 
 class _RuntimeProjectActionsState extends State<_RuntimeProjectActions> {
   bool _launching = false;
+  bool _stopping = false;
   bool _testing = false;
   bool _checkingCapsule = false;
 
@@ -2353,9 +2354,27 @@ class _RuntimeProjectActionsState extends State<_RuntimeProjectActions> {
             final runs = runSnap.data ?? const <ProjectRuntimeRun>[];
             final latestTest = _latestRuntimeRun(runs, 'test');
             final latestCapsule = _latestRuntimeRun(runs, 'capsule');
+            final latestStop = _latestRuntimeRun(runs, 'stop');
             return Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                _RuntimeIconButton(
+                  tooltip: (profile.stopCommand ?? '').trim().isEmpty
+                      ? 'No stop command'
+                      : 'Stop project',
+                  busy: _stopping,
+                  icon: Icons.stop_circle_outlined,
+                  color: _runtimeRunColor(latestStop, primary: colors.primary),
+                  onPressed: (profile.stopCommand ?? '').trim().isEmpty
+                      ? null
+                      : () => _runRuntimeAction(
+                          action: 'stop',
+                          body: () => AppStateScope.of(
+                            context,
+                          ).stopProjectRuntime(widget.project.id),
+                          showResult: true,
+                        ),
+                ),
                 _RuntimeIconButton(
                   tooltip: 'Launch project',
                   busy: _launching,
@@ -2447,6 +2466,7 @@ class _RuntimeProjectActionsState extends State<_RuntimeProjectActions> {
 
   bool _isBusy(String action) => switch (action) {
     'launch' => _launching,
+    'stop' => _stopping,
     'test' => _testing,
     'capsule' => _checkingCapsule,
     _ => false,
@@ -2456,6 +2476,9 @@ class _RuntimeProjectActionsState extends State<_RuntimeProjectActions> {
     switch (action) {
       case 'launch':
         _launching = value;
+        break;
+      case 'stop':
+        _stopping = value;
         break;
       case 'test':
         _testing = value;

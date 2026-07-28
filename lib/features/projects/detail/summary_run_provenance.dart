@@ -15,7 +15,9 @@ Map<String, Object?> _tryParseJsonObject(String? raw) {
       return decoded.map((key, value) => MapEntry('$key', value));
     }
   } catch (e) {
-    debugPrint('[Atlas] _tryParseJsonObject (summary_run_provenance): JSON decode failed: $e');
+    debugPrint(
+      '[Atlas] _tryParseJsonObject (summary_run_provenance): JSON decode failed: $e',
+    );
   }
   return const <String, Object?>{};
 }

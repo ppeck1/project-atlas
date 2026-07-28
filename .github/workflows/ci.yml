@@ -11,33 +11,54 @@ on:
 
 jobs:
   build:
-    runs-on: windows-latest
+    runs-on: windows-2022
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
-          flutter-version: ''
-          channel: stable
+          python-version: '3.12.10'
+          cache: pip
+          cache-dependency-path: requirements-ci.txt
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2.18.0
+        with:
+          flutter-version: '3.44.1'
           cache: true
 
       - name: Install dependencies
         run: flutter pub get
 
       - name: Install MCP gateway Python dependencies
-        run: python -m pip install "PyJWT[crypto]" PyYAML
+        run: python -m pip install -r requirements-ci.txt
+
+      - name: Verify Dart formatting
+        run: dart format --output=none --set-exit-if-changed lib test tools
+
+      - name: Generate package build metadata
+        run: dart run tools\generate_build_metadata.dart
 
       - name: Generate Drift code
         run: dart run build_runner build --delete-conflicting-outputs
 
+      - name: Verify generated files are committed
+        run: git diff --exit-code
+
       - name: Compile MCP gateway scripts
-        run: python -m py_compile tools\atlas_mcp_gateway.py tools\atlas_mcp_remote_policy.py tools\smoke_mcp_gateway.py tools\repair_drift_timestamps.py tools\apply_owner_continuity.py tools\import_runtime_manifest.py tools\seed_portfolio_capture.py tools\test_atlas_mcp_remote_policy.py tools\test_timestamp_integrity.py
+        run: python -m py_compile tools\atlas_mcp_gateway.py tools\atlas_mcp_remote_policy.py tools\smoke_mcp_gateway.py tools\repair_drift_timestamps.py tools\apply_owner_continuity.py tools\import_runtime_manifest.py tools\seed_portfolio_capture.py tools\preflight_freshness_gate.py tools\repository_self_audit.py tools\test_atlas_mcp_remote_policy.py tools\test_timestamp_integrity.py tools\test_repository_self_audit.py
 
       - name: Test MCP remote disclosure policy
         run: python -m unittest discover -s tools -p "test_*.py" -v
+
+      - name: Verify public freshness and capture inventory
+        run: python tools\preflight_freshness_gate.py --offline
+
+      - name: Audit repository metadata and privacy boundary
+        run: python tools\repository_self_audit.py
 
       - name: Analyze
         run: flutter analyze
@@ -54,6 +75,9 @@ jobs:
 
       - name: Build Windows release
         run: flutter build windows --release
+
+      - name: Scan Windows release artifacts
+        run: python tools\repository_self_audit.py --release-dir build\windows\x64\runner\Release
 
       - name: Seed MCP smoke fixture
         shell: pwsh

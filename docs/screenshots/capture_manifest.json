@@ -1,0 +1,43 @@
+{
+  "schema": "project_atlas_capture_manifest_v1",
+  "capturedAt": "2026-07-27",
+  "applicationVersion": "1.4.2+3",
+  "schemaVersion": 27,
+  "fixture": {
+    "kind": "synthetic_portfolio_capture",
+    "source": "tools/seed_portfolio_capture.py",
+    "sha256": "30821ff8312acf75e9c7fa171342580055b61d672c2b268811da74d5ca1bc13e"
+  },
+  "captures": [
+    {
+      "name": "capsule.png",
+      "bytes": 85380,
+      "sha256": "20b37c59b90248c3334213c599282e661bf396def26839c0e6c71d127bf81706"
+    },
+    {
+      "name": "library.png",
+      "bytes": 58992,
+      "sha256": "0915c8c30d359de00aacf7e6fbc3ee785144ba7de83a55dc32f387314b6ffe09"
+    },
+    {
+      "name": "operations-project-sources.png",
+      "bytes": 58366,
+      "sha256": "83460cfea448c578067d769459a277d2e6aee08d09b53013d839a7230ae942a6"
+    },
+    {
+      "name": "projects.png",
+      "bytes": 87148,
+      "sha256": "53c243dc7c37c8cee2b101f9693417d93e9962516c6d15032fd19af464a481cd"
+    },
+    {
+      "name": "today.png",
+      "bytes": 74935,
+      "sha256": "a42c03e3c516f073f19bd1b98766aa557f4fa16b640a903ca6265c0596898899"
+    },
+    {
+      "name": "workboard.png",
+      "bytes": 83260,
+      "sha256": "e7c410bc01039e3bbd64952a0f2c6b747b41f1f38b1c5d34b9cd7b27627400bc"
+    }
+  ]
+}
