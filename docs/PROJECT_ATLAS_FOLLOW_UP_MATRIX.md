@@ -64,7 +64,9 @@ single-worker constraint is retired. PR #57 merged A-12 through A-15 as
 passed all jobs. WP5 is closed. PR #59 merged the WP6 schema-documentation and
 migration proof as `14ba7b2`; hosted PR run `30137315260` and exact-main push
 run `30137758036` passed. D-01 and D-03 are closed. The ledger contains
-31 Closed, 20 In progress, and 0 Open findings.
+49 Closed, 2 In progress, and 0 Open findings. PR #61 merged WP7-WP11 as
+`e43e260`; exact-main local verification and hosted push run `30375665739`
+passed. D-02 and U-06 retain their explicitly documented follow-ups.
 
 ## Finding ledger
 
@@ -99,28 +101,28 @@ run `30137758036` passed. D-01 and D-03 are closed. The ledger contains
 | SPA-20260721-A-13 | P1 | Accepted | Closed | WP5 | Stale work is promoted in execution ranking. | Codex | PR #57/#58 | Missing or older-than-14-day review evidence enters an explicit revalidation lane, is excluded from execution, and receives a positive ranking penalty; exact-boundary and post-review fixtures pass. Merged as `512e1f8`; hosted and exact-main proof passed. Contract: `docs/WORKLOAD_SEMANTICS_CONTRACT.md`. |
 | SPA-20260721-A-14 | P2 | Accepted | Closed | WP5 | Invalid workload filters silently normalize to valid filters. | Codex | PR #57/#58 | Bounded schemas plus runtime key, type, enum, project-scope, and limit validation return structured `invalid_argument` diagnostics without fallback or scope widening. Merged as `512e1f8`; hosted and exact-main proof passed. Contract: `docs/WORKLOAD_SEMANTICS_CONTRACT.md`. |
 | SPA-20260721-A-15 | P2 | Accepted | Closed | WP5 | Recommendation semantics do not represent shared agency/WIP. | Codex | PR #57/#58 | Additive `atlas.project_recommendation.v2` preserves subject identity, accountable owner, next actor, structured gate, proof, deterministic selection rationale, WIP count, and explicit decision/risk ordering; WIP and ready/blocker precedence fixtures pass. Merged as `512e1f8`; hosted and exact-main proof passed. Contract: `docs/WORKLOAD_SEMANTICS_CONTRACT.md`. |
-| SPA-20260721-O-01 | P1 | Needs verification | In progress | WP7 | Runtime timeout does not reliably terminate the process tree. | Codex | PR #61 | Local implementation replaces `Process.run(...).timeout(...)` for runtime test commands with a bounded streaming runner that uses `taskkill /T /F` on Windows. Focused Windows parent-and-child timeout proof passed; review, merge, and post-merge evidence remain required. |
-| SPA-20260721-O-02 | P1 | Needs verification | In progress | WP7 | Runtime stdout/stderr collection is unbounded. | Codex | PR #61 | Local implementation retains a fixed-size output tail per stream, marks truncation, and redacts common credential forms. Focused truncation/redaction proof passed; review, merge, and post-merge evidence remain required. |
-| SPA-20260721-O-03 | P2 | Needs verification | In progress | WP7 | Health URLs suppress port checks and accept overly broad statuses. | Codex | PR #61 | Local implementation evaluates every configured health URL and port under an explicit all/any policy, defaulting to all; default HTTP readiness is now 200-399 and an injectable accepted-status set supports configuration. Per-profile persistence, review, merge, and post-merge evidence remain required. |
-| SPA-20260721-O-04 | P2 | Needs verification | In progress | WP7 | Modeled stop/autostart commands had no runtime action. | Codex | PR #61 | Local implementation adds the visible audited stop action and starts only enabled autostart profiles with launch commands during app startup. Focused stop-run and profile-selection proof, static analysis, and the Windows x64 release build passed; review, merge, and post-merge evidence remain required. |
-| SPA-20260721-O-05 | P1 | Needs verification | In progress | WP8 | Persistent temp PowerShell wrappers expose inline command data. | Codex | PR #61 | Local implementation keeps command and working-directory values in inherited one-use environment references instead of wrapper files, clears those references before execution, restricts wrapper directory/file ACLs to the current Windows user, and removes owned wrappers older than 24 hours. Focused no-inline-secret proof passed; review, merge, and post-merge evidence remain required. |
-| SPA-20260721-O-06 | P2 | Needs verification | In progress | WP8 | MCP autostart log files are not wired and result is ignored. | Codex | PR #61 | Local implementation passes real `RedirectStandardOutput`/`RedirectStandardError` paths to `Start-Process`, requires a returned PID, retains the durable JSONL startup record, and exposes the current result in Settings. Focused launch-script and autostart health proof passed; review, merge, and post-merge evidence remain required. |
-| SPA-20260721-O-07 | P1 | Needs verification | In progress | WP8 | DPAPI store writes are non-atomic and corruption fails open to empty. | Codex | PR #61 | Local implementation writes through a flushed sibling temp file, rotates the previous primary to a backup, restores on promotion failure, caps the store at 1 MiB, quarantines corrupt primary data, recovers a valid backup, and throws an explicit corruption exception otherwise. Focused atomicity/recovery/fail-closed proof passed 3/3; review, merge, and post-merge evidence remain required. |
-| SPA-20260721-O-08 | P1 | Needs verification | In progress | WP7 | Capsule identity inspection performs synchronous filesystem work on UI isolate. | Codex | PR #61 | Local implementation moves inspection to an owned worker isolate, kills it on a five-second default timeout, caps metadata at 1 MiB and directory enumeration at 1,000 entries, and caches up to 128 results by project/path/source revision. Focused resolver proof passed 7/7, static analysis passed, and the Windows x64 release build succeeded; review, merge, and post-merge evidence remain required. |
-| SPA-20260721-O-09 | P2 | Needs verification | In progress | WP7 | Refresh partial failures and scheduled errors are inconsistent. | Codex | PR #61 | Local implementation returns explicit succeeded/partial/failed/already-running outcomes, replaces the unobserved periodic future with an owned one-shot scheduler, catches top-level failures, applies capped exponential retry backoff, persists the latest run, and shows it in Sources & Health. Valid linked-local refreshes now persist the scan observation required by Capsule freshness. Focused success, observation, and scheduled-failure proof plus direct Windows UI proof passed; review, merge, and post-merge evidence remain required. |
-| SPA-20260721-O-10 | P2 | Needs verification | In progress | WP8 | Trusted-local MCP schemas and JSON-RPC validation are permissive. | Codex | PR #61 | Local implementation advertises closed top-level tool schemas, rejects unknown/missing/wrong-type arguments with typed diagnostics while preserving richer workload errors, requires an exact JSON-RPC 2.0 envelope, suppresses notification responses, sanitizes internal errors, and rejects requests over 1 MiB. Focused adapter/stdio proof passed 25/25; review, merge, and post-merge evidence remain required. |
-| SPA-20260721-U-01 | P1 | Needs verification | In progress | WP9 | Workboard is not a Capsule-derived agency/acceptance projection. | Codex | PR #61 | Local implementation declares accepted Capsule truth plus operational records as the projection authority and carries per-project Capsule revision identity without creating a second write authority. Focused projection proof passed; review, merge, and post-merge evidence remain required. |
-| SPA-20260721-U-02 | P1 | Needs verification | In progress | WP9 | Capsule and Workboard snapshots do not react to newer revisions. | Codex | PR #61 | Local implementation increments an AppState project-data revision on accepted project/workload changes; Capsule and Workboard retain their loaded revision and show an explicit refresh banner when newer state exists. Review, merge, and post-merge evidence remain required. |
-| SPA-20260721-U-03 | P2 | Needs verification | In progress | WP9 | Workboard is horizontally clipped and top-heavy. | Codex | PR #61 | Local implementation collapses overview content by default and switches narrow layouts to a stable tabbed board instead of clipped horizontal lanes. Focused 700x900 compact-layout proof passed without framework exceptions; visual review and post-merge evidence remain required. |
-| SPA-20260721-U-04 | P2 | Needs verification | In progress | WP9 | Capsule flagship presentation leads with identifiers/failure state. | Codex | PR #61 | Local implementation leads with plain-language owner/next/gate/check guidance and moves revision, hash, confidence, and protocol detail into Audit. Healthy Act/Understand/Audit fixture proof passed, and the public synthetic capture now shows the normal freshness-preflight workflow instead of a missing-path failure; review and post-merge evidence remain required. |
-| SPA-20260721-U-05 | P2 | Needs verification | In progress | WP9 | Operations and Library expose internal terminology/empty states. | Codex | PR #61 | Local implementation presents Operations as Sources & Health in both route chrome and content, uses plain-language tabs, auto-selects the first visible Library item, and provides useful empty/right-pane states. Capsule freshness recovery now deep-links to the selected project's Linked sources rows with a removable scope and a direct refresh command. Current synthetic visual proof and direct isolated Windows UI proof passed; review, merge, and post-merge evidence remain required. |
-| SPA-20260721-U-06 | P2 | Needs verification | In progress | WP10 | The central productivity claim is unmeasured. | Codex | PR #61 | Local implementation records bounded content-free sessions for resume time, recommendation choice, context lookups, delegation outcome, acceptance time, and rework; aggregate medians/counts are visible in Settings and persistence declares local-metrics-only privacy. Focused persistence, duplicate-session, privacy, and fail-closed tests passed 3/3; real dormant-project runs, review, merge, and post-merge evidence remain required. |
+| SPA-20260721-O-01 | P1 | Accepted | Closed | WP7 | Runtime timeout does not reliably terminate the process tree. | Codex | PR #61 | Bounded streaming runtime commands use `taskkill /T /F` on Windows; focused parent-and-child timeout proof passed. Merged as `e43e260`; exact-main local verification and hosted run `30375665739` passed. |
+| SPA-20260721-O-02 | P1 | Accepted | Closed | WP7 | Runtime stdout/stderr collection is unbounded. | Codex | PR #61 | Fixed-size output tails mark truncation and redact common credential forms; focused truncation/redaction proof passed. Merged as `e43e260`; exact-main local verification and hosted run `30375665739` passed. |
+| SPA-20260721-O-03 | P2 | Accepted | Closed | WP7 | Health URLs suppress port checks and accept overly broad statuses. | Codex | PR #61 | Every configured URL and port is evaluated under an explicit all/any policy; default HTTP readiness is 200-399. Configuration and runtime proof passed. Merged as `e43e260`; exact-main local verification and hosted run `30375665739` passed. |
+| SPA-20260721-O-04 | P2 | Accepted | Closed | WP7 | Modeled stop/autostart commands had no runtime action. | Codex | PR #61 | Visible audited stop and enabled-profile autostart actions are executable; focused lifecycle proof passed. Merged as `e43e260`; exact-main local verification and hosted run `30375665739` passed. |
+| SPA-20260721-O-05 | P1 | Accepted | Closed | WP8 | Persistent temp PowerShell wrappers expose inline command data. | Codex | PR #61 | One-use environment references, current-user ACLs, and bounded wrapper cleanup keep command data out of retained scripts; focused no-inline-secret proof passed. Merged as `e43e260`; exact-main local verification and hosted run `30375665739` passed. |
+| SPA-20260721-O-06 | P2 | Accepted | Closed | WP8 | MCP autostart log files are not wired and result is ignored. | Codex | PR #61 | Real stdout/stderr paths, required PID verification, durable startup results, and Settings visibility are wired; focused launch/autostart proof passed. Merged as `e43e260`; exact-main local verification and hosted run `30375665739` passed. |
+| SPA-20260721-O-07 | P1 | Accepted | Closed | WP8 | DPAPI store writes are non-atomic and corruption fails open to empty. | Codex | PR #61 | Flushed temp promotion, backup recovery, size bounds, quarantine, and explicit corruption failure passed focused atomicity/recovery proof 3/3. Merged as `e43e260`; exact-main local verification and hosted run `30375665739` passed. |
+| SPA-20260721-O-08 | P1 | Accepted | Closed | WP7 | Capsule identity inspection performs synchronous filesystem work on UI isolate. | Codex | PR #61 | Identity inspection runs in a bounded owned isolate with timeout, input caps, and revision-aware caching; resolver proof passed 7/7. Merged as `e43e260`; exact-main local verification and hosted run `30375665739` passed. |
+| SPA-20260721-O-09 | P2 | Accepted | Closed | WP7 | Refresh partial failures and scheduled errors are inconsistent. | Codex | PR #61 | Explicit refresh outcomes, owned scheduling, retry backoff, durable status, and persisted freshness observations passed focused and direct Windows UI proof. Merged as `e43e260`; exact-main local verification and hosted run `30375665739` passed. |
+| SPA-20260721-O-10 | P2 | Accepted | Closed | WP8 | Trusted-local MCP schemas and JSON-RPC validation are permissive. | Codex | PR #61 | Closed schemas, typed argument validation, exact JSON-RPC envelopes, notification suppression, sanitized errors, and a 1 MiB cap passed focused adapter/stdio proof 25/25. Merged as `e43e260`; exact-main local verification and hosted run `30375665739` passed. |
+| SPA-20260721-U-01 | P1 | Accepted | Closed | WP9 | Workboard is not a Capsule-derived agency/acceptance projection. | Codex | PR #61 | Accepted Capsule truth and operational records are the declared projection authority with per-project revision identity and no second write authority; focused projection proof passed. Merged as `e43e260`; exact-main local verification and hosted run `30375665739` passed. |
+| SPA-20260721-U-02 | P1 | Accepted | Closed | WP9 | Capsule and Workboard snapshots do not react to newer revisions. | Codex | PR #61 | Project-data revisions and explicit refresh banners surface newer accepted state in Capsule and Workboard; focused revision proof passed. Merged as `e43e260`; exact-main local verification and hosted run `30375665739` passed. |
+| SPA-20260721-U-03 | P2 | Accepted | Closed | WP9 | Workboard is horizontally clipped and top-heavy. | Codex | PR #61 | Collapsed overview content and a stable compact tabbed board passed 700x900 widget proof and isolated Windows visual review. Merged as `e43e260`; exact-main local verification and hosted run `30375665739` passed. |
+| SPA-20260721-U-04 | P2 | Accepted | Closed | WP9 | Capsule flagship presentation leads with identifiers/failure state. | Codex | PR #61 | Capsule leads with owner, next action, gate, and completion guidance while Audit retains protocol detail; fixture and current safe-capture proof passed. Merged as `e43e260`; exact-main local verification and hosted run `30375665739` passed. |
+| SPA-20260721-U-05 | P2 | Accepted | Closed | WP9 | Operations and Library expose internal terminology/empty states. | Codex | PR #61 | Sources & Health, Library selection/empty states, contextual linked-source routing, and direct freshness recovery passed synthetic capture and direct isolated Windows UI proof. Merged as `e43e260`; exact-main local verification and hosted run `30375665739` passed. |
+| SPA-20260721-U-06 | P2 | Accepted | In progress | WP10 | The central productivity claim is unmeasured. | Codex | PR #61 | Bounded content-free measurement, Settings aggregates, local-only privacy, and persistence proof merged as `e43e260`; exact-main local verification and hosted run `30375665739` passed. The real dormant-project benchmark cohort remains required before closing the productivity claim. |
 | SPA-20260721-D-01 | P1 | Accepted | Closed | WP6 | Current-schema documentation can drift from the runtime schema. | Codex | PR #59/#60 | Canonical marker and reader-facing prose are checked against `AppDb.schemaVersion` and fresh `PRAGMA user_version`; mismatch/missing/duplicate fixtures pass. Merged as `14ba7b2`; hosted PR run `30137315260`, local exact-main 5/5 drift proof, and exact-main push run `30137758036` passed. |
-| SPA-20260721-D-02 | P1 | Accepted | In progress | WP6 | Capsule Edit Truth v1 lacked a recorded formal acceptance decision. | Owner + Codex | PR #59/#60 + decision closure PR #61 | Owner accepted with follow-ups on 2026-07-27. Exact merged baseline, automated acceptance suites, isolated copied-database launch, post-launch integrity checks, and 75/75 full-ledger audits passed. `WP6-FU-01` retains the unrun isolated-fixture manual UI checklist; merge and post-merge evidence are still required for closure. |
+| SPA-20260721-D-02 | P1 | Accepted | In progress | WP6 | Capsule Edit Truth v1 lacked a recorded formal acceptance decision. | Owner + Codex | PR #59/#60 + decision closure PR #61 | Owner accepted with follow-ups on 2026-07-27. Decision closure merged as `e43e260`; exact-main local verification and hosted run `30375665739` passed. `WP6-FU-01` retains the unrun isolated copied-database manual UI checklist required for closure. |
 | SPA-20260721-D-03 | P1 | Accepted | Closed | WP6 | Real migration coverage is stale, inconsistent, and normally skipped. | Codex | PR #59/#60 | Private skipped test replaced by a SHA-pinned, reviewable schema-v19 SQL fixture generated at historical commit `7c7d0eb`; v19/v23/v25/v26 preservation, Capsule/queue guards, and hostile rollback suites pass. Merged as `14ba7b2`; hosted PR run `30137315260`, local exact-main 16/16 migration proof, and exact-main push run `30137758036` passed. |
-| SPA-20260721-D-04 | P2 | Needs verification | In progress | WP11 | CI is broad but incompletely pinned and self-auditing. | Codex | PR #61 | Local CI pins Windows 2022, Flutter 3.44.1, Python 3.12.10, and direct Python dependencies; it enforces Dart format, package-metadata and Drift generation diff, offline freshness, repository privacy/capture audit, and built-release scanning. Local equivalents passed; hosted review, merge, and post-merge evidence remain required. |
-| SPA-20260721-D-05 | P2 | Needs verification | In progress | WP11 | Large architectural concentrations remain regression risks. | Codex | PR #61 | Extract-as-you-touch work keeps Capsule identity inspection, bounded process execution, secret-store recovery, and usefulness benchmark persistence/aggregation in dedicated services with typed failures and focused tests instead of adding those concerns to screens or AppState. Review, merge, and continued hotspot reduction remain required. |
-| SPA-20260721-D-06 | P3 | Needs verification | In progress | WP11 | Public metadata, captures, reported version, and database opener have stale residue. | Codex | PR #61 | Local implementation updates the package and GitHub descriptions, generates Settings and MCP versions from pubspec metadata, renames the plaintext SQLite opener, removes five obsolete JPG captures, fully refreshes the README and variable matrix, and binds six current synthetic PNG captures to exact version/schema/fixture/size/SHA-256 evidence. Review, merge, and post-merge evidence remain required. |
+| SPA-20260721-D-04 | P2 | Accepted | Closed | WP11 | CI is broad but incompletely pinned and self-auditing. | Codex | PR #61 | Windows, Flutter, Python, and direct dependencies are pinned; CI enforces formatting, generated diffs, freshness, privacy/capture audit, release scanning, and MCP smoke proof. Merged as `e43e260`; exact-main hosted run `30375665739` passed every gate. |
+| SPA-20260721-D-05 | P2 | Accepted | Closed | WP11 | Large architectural concentrations remain regression risks. | Codex | PR #61 | Extract-as-you-touch work moved identity inspection, process execution, secret recovery, and usefulness persistence/aggregation into dedicated bounded services with typed failures and focused tests. Merged as `e43e260`; exact-main local verification and hosted run `30375665739` passed. Continued hotspot reduction remains normal maintenance rather than a closure gate. |
+| SPA-20260721-D-06 | P3 | Accepted | Closed | WP11 | Public metadata, captures, reported version, and database opener have stale residue. | Codex | PR #61 | Package/GitHub descriptions, generated version reporting, truthful database naming, README, variable matrix, and six hash-bound safe PNG captures were refreshed. Merged as `e43e260`; exact-main repository/release audits and hosted run `30375665739` passed. |
 
 ## Progress evidence
 
@@ -142,9 +144,9 @@ run `30137758036` passed. D-01 and D-03 are closed. The ledger contains
   launched successfully; post-launch schema, counts, quick/FK checks,
   checkpoints, and 75/75 full-ledger audits passed without changing the
   retained safety copy. `WP6-FU-01` retains the unrun isolated-fixture manual
-  UI checklist; D-02 still requires merge and post-merge evidence for closure.
+  UI checklist and is the only remaining D-02 closure condition.
 
-### WP7 runtime process-safety evidence — 2026-07-27
+### WP7 runtime process-safety evidence — 2026-07-28
 
 - Runtime test commands now stream stdout and stderr into independent 16 KiB
   tail buffers instead of allowing `Process.run` to accumulate unbounded output.
@@ -155,15 +157,13 @@ run `30137758036` passed. D-01 and D-03 are closed. The ledger contains
   run metadata. The focused test starts a nested PowerShell child, records its
   PID, and proves that neither parent nor child survives the timeout.
 - Focused runtime tests passed 13/13, static analysis passed, and the Windows
-  x64 release build completed successfully. O-01 and O-02 remain In progress
-  until review, merge, and post-merge evidence are recorded.
+  x64 release build completed successfully.
 - O-03 now evaluates both configured signal types instead of allowing health
   URLs to suppress port validation. The default all policy requires every
   configured check to pass; the injectable any policy and explicit accepted
   HTTP-status set support configuration, while the default accepts only
   200-399. Focused runtime tests passed 15/15, static analysis passed, and the
-  Windows x64 release build completed successfully. Per-profile settings,
-  review, merge, and post-merge evidence remain required.
+  Windows x64 release build completed successfully.
 - O-04 now exposes an audited stop action, selects only enabled autostart
   profiles that have launch commands, and starts those profiles during app
   startup. Focused runtime proof passed 17/17, static analysis passed, and the
@@ -174,17 +174,18 @@ run `30137758036` passed. D-01 and D-03 are closed. The ledger contains
   and the in-memory cache retains at most 128 results keyed by project, local
   path, and source revision. Focused resolver proof passed 7/7, including
   timeout, revision refresh, and oversized-metadata cases; static analysis
-  passed and the Windows x64 release build completed successfully. Review,
-  merge, and post-merge evidence remain required.
+  passed and the Windows x64 release build completed successfully.
 - O-09 now returns typed refresh outcomes and records trigger, start/finish
   timestamps, counts, failure streak, and next attempt in durable app metadata.
   The scheduler uses an owned one-shot timer, catches all refresh failures, and
   retries with bounded exponential backoff before returning to the 12-hour
   cadence. Operations shows the latest result and next scheduled attempt.
-  Focused durable-success and scheduled-partial-failure/backoff tests passed;
-  review, merge, and post-merge evidence remain required.
+  Focused durable-success and scheduled-partial-failure/backoff tests passed.
+- WP7 merged as `e43e260`; exact-main local format, analysis, 683/683 Flutter
+  tests, Windows release build, release audit, and hosted run `30375665739`
+  passed. O-01 through O-04, O-08, and O-09 are closed.
 
-### WP8 local security and MCP evidence — 2026-07-27
+### WP8 local security and MCP evidence — 2026-07-28
 
 - O-05 runtime launch wrappers contain only a fixed decoder. Launch commands
   and working directories arrive as inherited base64 environment references,
@@ -204,7 +205,8 @@ run `30137758036` passed. D-01 and D-03 are closed. The ledger contains
   request at 1 MiB. Focused adapter/stdio tests passed 25/25.
 - Static analysis and the combined WP8 security/MCP regression suite passed.
   The final Windows release build and release-artifact scan also passed.
-  Review, merge, and post-merge proof remain required.
+  WP8 merged as `e43e260`; exact-main hosted run `30375665739` passed.
+  O-05 through O-07 and O-10 are closed.
 
 ### WP11 CI and maintainability evidence - 2026-07-28
 
@@ -238,9 +240,10 @@ run `30137758036` passed. D-01 and D-03 are closed. The ledger contains
   WP7-WP11 Flutter suite 151/151; full serialized Flutter suite 683/683;
   Windows x64 release build; repository and release-artifact scans. Hosted CI
   run `30370439502` passed all gates for implementation commit `3b8e7af`.
-  Review, merge, and post-merge evidence remain required.
+  PR #61 merged as `e43e260`; exact-main local proof and hosted push run
+  `30375665739` passed. D-04 through D-06 and WP11 are closed.
 
-### WP10 local usefulness measurement evidence - 2026-07-27
+### WP10 local usefulness measurement evidence - 2026-07-28
 
 - Settings now provides a local benchmark session control and aggregate view
   for resume choice, context lookups, delegation outcome, acceptance time, and
@@ -248,9 +251,9 @@ run `30137758036` passed. D-01 and D-03 are closed. The ledger contains
 - Persistence is capped at 200 sessions and 256 KiB, contains no project ID,
   title, or project content, and declares `local_metrics_only` privacy.
   Malformed, oversized, and duplicate-active-session cases fail closed.
-- Focused benchmark tests passed 3/3 and static analysis was clean. The first
-  real dormant-project benchmark cohort, review, merge, and post-merge proof
-  remain required.
+- Focused benchmark tests passed 3/3 and static analysis was clean. The
+  implementation merged as `e43e260`, and exact-main local and hosted proof
+  passed. The first real dormant-project benchmark cohort remains required.
 - A direct Windows UI walkthrough on 2026-07-28 completed one synthetic
   benchmark session and verified persistence after restart: median resume 17s,
   median acceptance 18s, one accepted choice, one completed delegation, one
@@ -267,7 +270,7 @@ run `30137758036` passed. D-01 and D-03 are closed. The ledger contains
   gate to the next independent GitHub metadata gate. The full Flutter suite
   passed 683/683 and static analysis was clean.
 
-### WP9 Workboard Agency v1 evidence - 2026-07-27
+### WP9 Workboard Agency v1 evidence - 2026-07-28
 
 - Workload snapshots declare accepted Capsule truth and operational records as
   projection authority, include per-project truth revisions, and disclose
@@ -284,8 +287,9 @@ run `30137758036` passed. D-01 and D-03 are closed. The ledger contains
   detail pane. Current synthetic captures provide visual proof for Capsule,
   compact Workboard, Sources & Health, and Library.
 - The focused workload, compact Workboard, and Capsule suite passed 21/21.
-  Static analysis was clean. Review, merge, visual acceptance, and post-merge
-  proof remain required.
+  Static analysis and isolated Windows visual acceptance passed. WP9 merged as
+  `e43e260`; exact-main local proof and hosted run `30375665739` passed.
+  U-01 through U-05 and WP9 are closed.
 
 ### WP2 R-14 closure — 2026-07-24
 
