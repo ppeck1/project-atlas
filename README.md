@@ -76,7 +76,11 @@ The secondary Sources & Health surface separates canonical Atlas projects from
 the source rows that support them. Its plain-language tabs cover scans, review,
 linked sources, health checks, and issues. Source topology chips make local
 working folders, legacy remote URLs, ignored rows, and unresolved authority
-visible before a refresh can change Atlas bookkeeping.
+visible before a refresh can change Atlas bookkeeping. When Capsule requires a
+fresh local observation, its action refreshes the selected project's linked
+source directly; Source details opens the Linked sources tab already scoped to
+that project. Successful local refreshes persist both the new observation and
+the visible last-run outcome.
 
 ![Project Atlas Sources and Health linked sources screen](docs/screenshots/operations-project-sources.png)
 

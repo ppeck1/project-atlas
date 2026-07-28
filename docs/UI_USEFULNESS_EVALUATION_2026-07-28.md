@@ -18,9 +18,10 @@ current recommendation, Workboard supports multi-item planning, Library makes
 evidence easy to retrieve, and the local benchmark records and retains
 content-free outcome metrics.
 
-The session completed six of seven tested workflows without a crash or
+The initial session completed six of seven tested workflows without a crash or
 framework error: three passed cleanly, three passed with material friction,
-and the linked-source refresh workflow was only partially successful.
+and the linked-source refresh workflow was only partially successful. A
+same-day remediation retest then passed the linked-source workflow end to end.
 
 ## Workflow matrix
 
@@ -30,7 +31,7 @@ and the linked-source refresh workflow was only partially successful.
 | Resume a project | Pass with friction | Capsule produced a plain-language next action, owner, gate, and completion condition. The named freshness recovery path required extra discovery. |
 | Complete a task | Pass with friction | Checking a Today item updated counts and removed it immediately. No undo or completion confirmation was visible. |
 | Review portfolio work | Pass with friction | Workboard selection and Reviewed action worked. At 1266px, later lanes required horizontal scrolling and the scroll affordance was initially subtle. |
-| Refresh linked project evidence | Partial | The local source refresh succeeded and showed a result message, but Capsule opened Sources & Health on Scans and the default Needs action filter hid the relevant local source. The header continued to say no refresh was recorded. |
+| Refresh linked project evidence | Pass after remediation | Capsule exposed a direct Refresh local source command and a project-scoped Source details link. The link opened Linked sources with the target row visible; row and Capsule refreshes updated the last-run summary. The direct Capsule refresh persisted a local observation and advanced Capsule to the next independent freshness gate. |
 | Retrieve project evidence | Pass | Library loaded four items, auto-selected the first item, and showed readable project attribution and content. |
 | Record usefulness metrics | Pass | One complete session recorded resume, acceptance, choice, context lookup, delegation, and rework values. The aggregate persisted after restart. |
 
@@ -55,6 +56,8 @@ not close WP10 U-06.
 
 Priority: High
 
+Status: Resolved locally on 2026-07-28; review and merge remain required.
+
 Capsule recommends refreshing local project observation and links to Sources &
 Health. That route opens the Scans tab. The relevant local source is under
 Linked sources and is hidden by the default Needs action filter. After the
@@ -65,6 +68,21 @@ capsule directory.
 Recommended change: deep-link Capsule freshness recovery to the relevant local
 source, make the required preflight action explicit, and reconcile summary
 state after a source-level refresh.
+
+Implemented and retested:
+
+- Capsule shows `Refresh local source` only when the local-observation
+  freshness gate is active.
+- `Source details` and the Audit source action open Linked sources with the
+  selected project applied as a removable scope.
+- Row refresh and Capsule refresh both use the durable refresh pipeline and
+  update the visible last-run status.
+- A valid linked-local refresh performs a depth-zero scan and persists the
+  append-only local observation that freshness reads.
+- In the isolated Windows UI, direct refresh changed Capsule from `Refresh
+  local project observation` to the next independent `Refresh GitHub metadata`
+  gate. The Sources & Health header changed from `No refresh recorded` to
+  `Last: successful`.
 
 ### UXR-02 - Today completion has no visible recovery
 
@@ -114,6 +132,7 @@ each recorded metric.
 ## Disposition
 
 The UI is useful enough for the synthetic project workflow and the measurement
-instrument works end to end. UXR-01 should be addressed before treating the
-Capsule freshness recommendation as a reliably executable next action.
-UXR-02 through UXR-05 are targeted usability improvements rather than blockers.
+instrument works end to end. UXR-01 is resolved locally and its repaired
+workflow passed a direct isolated Windows UI retest. UXR-02 through UXR-05
+remain targeted usability improvements rather than blockers. Review, merge,
+and post-merge verification remain required.

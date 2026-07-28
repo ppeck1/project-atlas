@@ -36,7 +36,11 @@ GoRouter buildRouter() {
           GoRoute(path: '/capsule', builder: (_, __) => const CapsuleScreen()),
           GoRoute(
             path: '/operations',
-            builder: (_, __) => const OperationsScreen(),
+            builder: (_, state) => OperationsScreen(
+              initialTab: state.uri.queryParameters['tab'],
+              initialRegistryFilter: state.uri.queryParameters['filter'],
+              initialProjectId: state.uri.queryParameters['projectId'],
+            ),
           ),
           GoRoute(
             path: '/library',

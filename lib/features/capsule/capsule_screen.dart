@@ -165,6 +165,7 @@ class _ProjectCapsuleBodyState extends State<_ProjectCapsuleBody> {
   AppState? _appState;
   int _loadedDataRevision = 0;
   bool _newerStateAvailable = false;
+  bool _refreshingLocalSource = false;
 
   @override
   void didChangeDependencies() {
@@ -208,6 +209,37 @@ class _ProjectCapsuleBodyState extends State<_ProjectCapsuleBody> {
       _newerStateAvailable = false;
       _snapshot = _load();
     });
+  }
+
+  Future<void> _refreshLocalSource() async {
+    if (_refreshingLocalSource) return;
+    setState(() => _refreshingLocalSource = true);
+    try {
+      final result = await AppStateScope.read(context)
+          .refreshLinkedLocalProjects(
+            projectIds: [widget.projectId],
+            includeSourceDocuments: true,
+            betweenProjects: Duration.zero,
+            trigger: 'capsule',
+          );
+      if (!mounted) return;
+      if (!result.alreadyRunning) {
+        _refresh();
+      }
+      final message = result.alreadyRunning
+          ? 'Linked source refresh is already running.'
+          : 'Source refresh complete: ${result.refreshed} refreshed, ${result.skipped} skipped, ${result.failed} failed. Capsule rechecked.';
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Source refresh failed: $error')));
+    } finally {
+      if (mounted) setState(() => _refreshingLocalSource = false);
+    }
   }
 
   Future<void> _editTruth(ProjectCapsuleSnapshot capsule) async {
@@ -311,6 +343,8 @@ class _ProjectCapsuleBodyState extends State<_ProjectCapsuleBody> {
                 onShowTruthHistory: widget.loader == null
                     ? () => _showTruthHistory(capsule)
                     : null,
+                onRefreshLocalSource: _refreshLocalSource,
+                refreshingLocalSource: _refreshingLocalSource,
               ),
             ),
           ],
@@ -325,12 +359,16 @@ class _CapsuleTabs extends StatelessWidget {
   final VoidCallback onChooseProject;
   final VoidCallback? onEditTruth;
   final VoidCallback? onShowTruthHistory;
+  final Future<void> Function() onRefreshLocalSource;
+  final bool refreshingLocalSource;
 
   const _CapsuleTabs({
     required this.capsule,
     required this.onChooseProject,
     required this.onEditTruth,
     required this.onShowTruthHistory,
+    required this.onRefreshLocalSource,
+    required this.refreshingLocalSource,
   });
 
   @override
@@ -373,7 +411,11 @@ class _CapsuleTabs extends StatelessWidget {
           Expanded(
             child: TabBarView(
               children: [
-                _ActTab(capsule),
+                _ActTab(
+                  capsule,
+                  onRefreshLocalSource: onRefreshLocalSource,
+                  refreshingLocalSource: refreshingLocalSource,
+                ),
                 _UnderstandTab(
                   capsule,
                   onEditTruth: onEditTruth,
@@ -391,8 +433,14 @@ class _CapsuleTabs extends StatelessWidget {
 
 class _ActTab extends StatelessWidget {
   final ProjectCapsuleSnapshot capsule;
+  final Future<void> Function() onRefreshLocalSource;
+  final bool refreshingLocalSource;
 
-  const _ActTab(this.capsule);
+  const _ActTab(
+    this.capsule, {
+    required this.onRefreshLocalSource,
+    required this.refreshingLocalSource,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -428,6 +476,26 @@ class _ActTab extends StatelessWidget {
               icon: const Icon(Icons.folder_open_outlined, size: 18),
               label: const Text('Project detail'),
             ),
+            if (_requiresLocalSourceRefresh(capsule.recommendation)) ...[
+              FilledButton.icon(
+                key: const Key('capsule-refresh-local-source'),
+                onPressed: refreshingLocalSource ? null : onRefreshLocalSource,
+                icon: refreshingLocalSource
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.sync, size: 18),
+                label: const Text('Refresh local source'),
+              ),
+              OutlinedButton.icon(
+                key: const Key('capsule-open-linked-sources'),
+                onPressed: () => context.go(_linkedSourcesLocation(projectId)),
+                icon: const Icon(Icons.radar_outlined, size: 18),
+                label: const Text('Source details'),
+              ),
+            ],
             if (capsule.pendingAgentProposals > 0)
               OutlinedButton.icon(
                 onPressed: () => context.go(
@@ -595,6 +663,7 @@ class _AuditTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final projectId = _text(capsule.project['projectId'], '');
     return ListView(
       key: const Key('capsule-audit-list'),
       padding: const EdgeInsets.all(16),
@@ -618,7 +687,7 @@ class _AuditTab extends StatelessWidget {
           Icons.source_outlined,
           _map(capsule.audit['sources']),
           trailing: TextButton(
-            onPressed: () => context.go('/operations'),
+            onPressed: () => context.go(_linkedSourcesLocation(projectId)),
             child: const Text('Open Sources & Health'),
           ),
         ),
@@ -727,6 +796,21 @@ class _RecommendationCard extends StatelessWidget {
     );
   }
 }
+
+bool _requiresLocalSourceRefresh(ProjectCapsuleRecommendation recommendation) =>
+    recommendation.gateKind == 'freshness' &&
+    recommendation.action.toLowerCase().contains(
+      'refresh local project observation',
+    );
+
+String _linkedSourcesLocation(String projectId) => Uri(
+  path: '/operations',
+  queryParameters: {
+    'tab': 'linked',
+    'filter': 'linked',
+    if (projectId.trim().isNotEmpty) 'projectId': projectId.trim(),
+  },
+).toString();
 
 class _ActionSection extends StatelessWidget {
   final String title;

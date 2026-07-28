@@ -17,7 +17,16 @@ const _text87 = Color(0xDEFFFFFF);
 const _text54 = Color(0x8AFFFFFF);
 
 class OperationsScreen extends StatefulWidget {
-  const OperationsScreen({super.key});
+  final String? initialTab;
+  final String? initialRegistryFilter;
+  final String? initialProjectId;
+
+  const OperationsScreen({
+    super.key,
+    this.initialTab,
+    this.initialRegistryFilter,
+    this.initialProjectId,
+  });
 
   @override
   State<OperationsScreen> createState() => _OperationsScreenState();
@@ -32,7 +41,11 @@ class _OperationsScreenState extends State<OperationsScreen>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 5, vsync: this);
+    _tabs = TabController(
+      length: 5,
+      initialIndex: _operationsTabIndex(widget.initialTab),
+      vsync: this,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_ensureScanFolder());
     });
@@ -153,7 +166,10 @@ class _OperationsScreenState extends State<OperationsScreen>
             onRunScan: _runScan,
           ),
           const _ReviewCandidatesTab(),
-          const _RegistryTab(),
+          _RegistryTab(
+            initialFilter: widget.initialRegistryFilter,
+            initialProjectId: widget.initialProjectId,
+          ),
           const _EnrichmentRunsTab(),
           const _WarningsTab(),
         ],
@@ -2843,17 +2859,28 @@ String _findingGroupActionHint(_EnrichmentFindingGroup group) {
 enum _RegistryFilter { needsAction, linked, ignored, all }
 
 class _RegistryTab extends StatefulWidget {
-  const _RegistryTab();
+  final String? initialFilter;
+  final String? initialProjectId;
+
+  const _RegistryTab({this.initialFilter, this.initialProjectId});
 
   @override
   State<_RegistryTab> createState() => _RegistryTabState();
 }
 
 class _RegistryTabState extends State<_RegistryTab> {
-  _RegistryFilter _filter = _RegistryFilter.needsAction;
+  late _RegistryFilter _filter;
+  String? _projectIdScope;
   bool _refreshingLinked = false;
   Stream<List<ProjectRegistryEntry>>? _registryStream;
   Stream<List<ProjectObservation>>? _observationsStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _filter = _registryFilterFromName(widget.initialFilter);
+    _projectIdScope = _cleanValue(widget.initialProjectId);
+  }
 
   @override
   void didChangeDependencies() {
@@ -2950,21 +2977,37 @@ class _RegistryTabState extends State<_RegistryTab> {
               ))
                 observation.observedPath: observation,
             };
+            final scopedEntries = entries
+                .where(
+                  (entry) =>
+                      _projectIdScope == null ||
+                      entry.atlasProjectId == _projectIdScope,
+                )
+                .toList(growable: false);
             final rows = _sortRegistryRows(
-              entries
+              scopedEntries
                   .where((entry) => _registryMatchesFilter(entry, _filter))
                   .toList(growable: false),
             );
+            final scopeLabel = _projectIdScope == null
+                ? null
+                : scopedEntries.isEmpty
+                ? _projectIdScope
+                : scopedEntries.first.displayName;
             return Column(
               children: [
                 _RegistryQueueToolbar(
                   filter: _filter,
                   visibleCount: rows.length,
+                  projectScopeLabel: scopeLabel,
                   refreshingLinked:
                       _refreshingLinked || state.isLocalProjectRefreshRunning,
                   lastRun: state.lastLocalProjectRefreshRun,
                   onRefreshLinked: () => _refreshLinkedProjects(context),
                   onFilterChanged: (filter) => setState(() => _filter = filter),
+                  onClearProjectScope: _projectIdScope == null
+                      ? null
+                      : () => setState(() => _projectIdScope = null),
                 ),
                 Divider(height: 1, color: colors.line),
                 Expanded(
@@ -2998,17 +3041,21 @@ class _RegistryTabState extends State<_RegistryTab> {
 class _RegistryQueueToolbar extends StatelessWidget {
   final _RegistryFilter filter;
   final int visibleCount;
+  final String? projectScopeLabel;
   final bool refreshingLinked;
   final LocalProjectRefreshRunStatus? lastRun;
   final VoidCallback onRefreshLinked;
+  final VoidCallback? onClearProjectScope;
   final ValueChanged<_RegistryFilter> onFilterChanged;
 
   const _RegistryQueueToolbar({
     required this.filter,
     required this.visibleCount,
+    required this.projectScopeLabel,
     required this.refreshingLinked,
     required this.lastRun,
     required this.onRefreshLinked,
+    required this.onClearProjectScope,
     required this.onFilterChanged,
   });
 
@@ -3031,6 +3078,19 @@ class _RegistryQueueToolbar extends StatelessWidget {
         runSpacing: 8,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
+          if (projectScopeLabel != null)
+            Chip(
+              key: const Key('registry-project-scope'),
+              avatar: const Icon(Icons.folder_outlined, size: 16),
+              label: Text('Project: $projectScopeLabel'),
+            ),
+          if (onClearProjectScope != null)
+            IconButton(
+              key: const Key('registry-clear-project-scope'),
+              tooltip: 'Show all projects',
+              onPressed: onClearProjectScope,
+              icon: const Icon(Icons.filter_alt_off_outlined),
+            ),
           _FilterChipButton(
             label: 'Needs action',
             selected: filter == _RegistryFilter.needsAction,
@@ -3141,14 +3201,19 @@ class _RegistryTile extends StatelessWidget {
     final projectId = entry.atlasProjectId;
     if (projectId == null || projectId.isEmpty) return;
     try {
-      final result = await AppStateScope.of(
-        context,
-      ).applyLocalProjectRefreshForRegistryEntry(entry.id, projectId);
+      final result = await AppStateScope.of(context).refreshLinkedLocalProjects(
+        projectIds: [projectId],
+        includeSourceDocuments: true,
+        betweenProjects: Duration.zero,
+        trigger: 'manual_source',
+      );
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Refresh applied: ${result.created} created, ${result.updated} updated, ${result.unchanged} unchanged',
+            result.alreadyRunning
+                ? 'Linked source refresh is already running.'
+                : 'Project refresh: ${result.refreshed} refreshed, ${result.skipped} skipped, ${result.failed} failed.',
           ),
         ),
       );
@@ -3876,6 +3941,27 @@ List<ProjectRegistryEntry> _sortRegistryRows(List<ProjectRegistryEntry> rows) {
     return a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase());
   });
   return rows;
+}
+
+int _operationsTabIndex(String? value) => switch (value?.trim().toLowerCase()) {
+  'review' || 'needs-review' => 1,
+  'linked' || 'sources' => 2,
+  'health' || 'health-checks' => 3,
+  'issues' || 'warnings' => 4,
+  _ => 0,
+};
+
+_RegistryFilter _registryFilterFromName(String? value) =>
+    switch (value?.trim().toLowerCase()) {
+      'linked' => _RegistryFilter.linked,
+      'ignored' => _RegistryFilter.ignored,
+      'all' => _RegistryFilter.all,
+      _ => _RegistryFilter.needsAction,
+    };
+
+String? _cleanValue(String? value) {
+  final cleaned = value?.trim();
+  return cleaned == null || cleaned.isEmpty ? null : cleaned;
 }
 
 bool _registryMatchesFilter(

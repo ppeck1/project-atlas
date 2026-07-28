@@ -6037,6 +6037,13 @@ class AppState extends ChangeNotifier {
           continue;
         }
         try {
+          final observationRecorded =
+              await _recordLinkedLocalProjectObservation(entry);
+          if (!observationRecorded) {
+            warnings.add(
+              '${entry.displayName}: refresh completed, but no project markers were found for a local observation.',
+            );
+          }
           final preview = await previewLocalProjectRefreshForRegistryEntry(
             entry.id,
             projectId,
@@ -6148,6 +6155,21 @@ class AppState extends ChangeNotifier {
       _localProjectRefreshRunning = false;
       notifyListeners();
     }
+  }
+
+  Future<bool> _recordLinkedLocalProjectObservation(
+    ProjectRegistryEntry entry,
+  ) async {
+    final runId = await runLocalOperationsScan(
+      scanner: LocalOperationsScanner(roots: [entry.localPath], maxDepth: 0),
+    );
+    final observations = await db.getProjectObservationsForScanRun(runId);
+    final expectedPath = _pathKey(entry.localPath);
+    return observations.any(
+      (observation) =>
+          observation.registryId == entry.id ||
+          _pathKey(observation.observedPath) == expectedPath,
+    );
   }
 
   Future<void> _recordLocalProjectRefreshRun({
