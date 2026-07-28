@@ -18,9 +18,9 @@ current recommendation, Workboard supports multi-item planning, Library makes
 evidence easy to retrieve, and the local benchmark records and retains
 content-free outcome metrics.
 
-The session completed all tested workflows without a crash or framework error.
-Five workflows passed cleanly and two passed with material discoverability or
-recovery friction.
+The session completed six of seven tested workflows without a crash or
+framework error: three passed cleanly, three passed with material friction,
+and the linked-source refresh workflow was only partially successful.
 
 ## Workflow matrix
 
