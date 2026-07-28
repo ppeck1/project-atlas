@@ -1,6 +1,6 @@
 # Project Atlas follow-up matrix
 
-Status date: 2026-07-27
+Status date: 2026-07-28
 Authority: canonical live follow-up ledger for the 2026-07-21 second-pass audit  
 Source: [preserved audit artifact](audits/PROJECT_ATLAS_SECOND_PASS_AUDIT_2026-07-21.txt)
 
@@ -206,7 +206,7 @@ run `30137758036` passed. D-01 and D-03 are closed. The ledger contains
   The final Windows release build and release-artifact scan also passed.
   Review, merge, and post-merge proof remain required.
 
-### WP11 CI and maintainability evidence - 2026-07-27
+### WP11 CI and maintainability evidence - 2026-07-28
 
 - CI now pins Windows 2022, Flutter 3.44.1, Python 3.12.10, PyJWT 2.10.1,
   PyYAML 6.0.2, and cryptography 45.0.6.
@@ -236,8 +236,9 @@ run `30137758036` passed. D-01 and D-03 are closed. The ledger contains
 - Verification passed: format gate; unchanged Drift output hash; static
   analysis; Python policy/self-audit suite 33/33; offline freshness; focused
   WP7-WP11 Flutter suite 151/151; full serialized Flutter suite 683/683;
-  Windows x64 release build; repository and release-artifact scans. Hosted
-  review, merge, and post-merge evidence remain required.
+  Windows x64 release build; repository and release-artifact scans. Hosted CI
+  run `30370439502` passed all gates for implementation commit `3b8e7af`.
+  Review, merge, and post-merge evidence remain required.
 
 ### WP10 local usefulness measurement evidence - 2026-07-27
 
