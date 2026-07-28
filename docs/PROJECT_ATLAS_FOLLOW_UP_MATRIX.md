@@ -234,7 +234,7 @@ run `30137758036` passed. D-01 and D-03 are closed. The ledger contains
   with a useful selected document. The GitHub description and topics were
   reconciled with the current product positioning.
 - Verification passed: format gate; unchanged Drift output hash; static
-  analysis; Python policy/self-audit suite 32/32; offline freshness; focused
+  analysis; Python policy/self-audit suite 33/33; offline freshness; focused
   WP7-WP11 Flutter suite 151/151; full serialized Flutter suite 680/680;
   Windows x64 release build; repository and release-artifact scans. Hosted
   review, merge, and post-merge evidence remain required.
@@ -250,6 +250,14 @@ run `30137758036` passed. D-01 and D-03 are closed. The ledger contains
 - Focused benchmark tests passed 3/3 and static analysis was clean. The first
   real dormant-project benchmark cohort, review, merge, and post-merge proof
   remain required.
+- A direct Windows UI walkthrough on 2026-07-28 completed one synthetic
+  benchmark session and verified persistence after restart: median resume 17s,
+  median acceptance 18s, one accepted choice, one completed delegation, one
+  context lookup, and zero rework. The session also exercised Today, Projects,
+  Capsule, Sources & Health, Workboard, and Library. See
+  [the dated UI usefulness evaluation](UI_USEFULNESS_EVALUATION_2026-07-28.md).
+  This is synthetic workflow proof and does not replace the dormant-project
+  cohort required for closure.
 
 ### WP9 Workboard Agency v1 evidence - 2026-07-27
 
