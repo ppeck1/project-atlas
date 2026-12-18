@@ -1,5 +1,11 @@
 # Project Atlas
 
+Four of the twelve nurses on your roster work nights. You can book another instructor or use the recording. Choose a plan, clear the login problems and hand the schedule off to the next person.
+
+This browser example uses a fictional team. The Windows application also keeps revision history, checks for conflicting edits and lets a person review proposed changes before they become part of the plan.
+
+[Plan the workshop](https://ppeck.me/demo/atlas-workshop/) · [Explore the desktop workflow](https://github.com/ppeck1/project-atlas/blob/main/DEMO.md) · [Read the tests](https://github.com/ppeck1/project-atlas/tree/main/test)
+
 **A local-first Windows command center for resuming projects, choosing the next
 justified action, and collaborating with review-gated AI.**
 
