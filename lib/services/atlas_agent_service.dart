@@ -881,6 +881,7 @@ class AtlasAgentService {
     }
     return state.getWorkloadSnapshot(
       filters: filters.copyWith(projectId: project.id),
+      now: _now(),
       suggestionLimit: suggestionLimit,
     );
   }
